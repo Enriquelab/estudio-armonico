@@ -5,6 +5,7 @@ import { StyleMixer } from './components/StyleMixer';
 import { ScalePresetRequest, ScalesFactory } from './components/ScalesFactory';
 import { CircleOfFifths } from './components/CircleOfFifths';
 import { SongbookMode } from './components/SongbookMode';
+import { WelcomeScreen } from './components/WelcomeScreen';
 import { rhodesEngine } from './audio/rhodesEngine';
 
 type AppMode = 'explorer' | 'styles' | 'scales' | 'circle' | 'songbook';
@@ -14,6 +15,7 @@ const MAX_MASTER_BPM = 180;
 const QUICK_BPM_PRESETS = [68, 92, 112, 126];
 
 export default function App() {
+  const [hasEnteredStudio, setHasEnteredStudio] = useState<boolean>(false);
   const [mode, setMode] = useState<AppMode>('explorer');
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [masterBpm, setMasterBpm] = useState<number>(98);
@@ -31,6 +33,15 @@ export default function App() {
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [isBpmMenuOpen]);
+
+  const handleEnterStudio = async () => {
+    try {
+      await rhodesEngine.initializeAudio();
+    } catch {
+      // Allow entering the studio even if the browser restricts autoplay until next interaction
+    }
+    setHasEnteredStudio(true);
+  };
 
   const handleMasterBpmChange = (nextBpm: number) => {
     const clamped = Math.max(MIN_MASTER_BPM, Math.min(MAX_MASTER_BPM, Math.round(nextBpm)));
@@ -58,6 +69,10 @@ export default function App() {
     setIsMuted(nextMuted);
     rhodesEngine.setMuted(nextMuted);
   };
+
+  if (!hasEnteredStudio) {
+    return <WelcomeScreen onEnterStudio={handleEnterStudio} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#0B0C10] text-[#F3F4F6] flex flex-col">

@@ -76,6 +76,10 @@ class RhodesAudioEngine {
     this.isInitialized = true;
   }
 
+  public async initializeAudio(): Promise<void> {
+    await this.ensureInitialized();
+  }
+
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     if (this.masterGain) {
