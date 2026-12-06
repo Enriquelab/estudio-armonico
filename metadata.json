@@ -1,0 +1,6 @@
+{
+  "name": "Estudio Armónico — Explorador de Acordes y Piano Rhodes",
+  "description": "Aplicación interactiva en español para estudiantes de música: explorador de acordes e inversiones con teclado de 3 octavas codificado por color, sintetizador de piano eléctrico Rhodes y laboratorio de estilos (Funk, Jazz, Gospel y Worship).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
