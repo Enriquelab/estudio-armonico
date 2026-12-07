@@ -6,7 +6,30 @@ import {
   VoicedNote,
 } from './theory';
 
-export type SongGenreId = Exclude<StylePreset['groovePattern'], 'simple'>;
+export type SongGenreId =
+  | 'funk'
+  | 'jazz'
+  | 'gospel'
+  | 'worship'
+  | 'blues'
+  | 'salsa'
+  | 'cumbia'
+  | 'corrido'
+  | 'pentecostal'
+  | 'bolero'
+  | 'prog-metal'
+  | 'gospel-moderno'
+  | 'anime-epico'
+  | 'anime-fantasia'
+  | 'cine-aventura'
+  | 'rock-industrial'
+  | 'balada-dramatica'
+  | 'cancion-mexicana'
+  | 'infantil-narrativa'
+  | 'regueton-urbano'
+  | 'kpop-electronico'
+  | 'electronica-edm'
+  | 'ambient-videojuegos';
 export type SongGenreFilter = 'todos' | SongGenreId;
 
 export interface SongGenreOption {
@@ -26,14 +49,58 @@ export const SONG_GENRE_FILTERS: SongGenreOption[] = [
   { id: 'corrido', label: 'Corrido Tumbado' },
   { id: 'pentecostal', label: 'Pentecostal' },
   { id: 'bolero', label: 'Bolero' },
+  { id: 'prog-metal', label: 'Metal Progresivo / Sinfónico' },
+  { id: 'gospel-moderno', label: 'Gospel Moderno' },
+  { id: 'anime-epico', label: 'Anime Épico / Acción' },
+  { id: 'anime-fantasia', label: 'Anime Fantasía / Orquestal' },
+  { id: 'cine-aventura', label: 'Cine / Soundtrack de Aventura' },
+  { id: 'rock-industrial', label: 'Rock Industrial' },
+  { id: 'balada-dramatica', label: 'Balada Dramática (Power Ballad)' },
+  { id: 'cancion-mexicana', label: 'Canción Mexicana / Balada Romántica' },
+  { id: 'infantil-narrativa', label: 'Música Infantil Narrativa / Foxtrot' },
+  { id: 'regueton-urbano', label: 'Reguetón / Urbano' },
+  { id: 'kpop-electronico', label: 'K-Pop / Pop Electrónico' },
+  { id: 'electronica-edm', label: 'Electrónica Melódica / EDM' },
+  { id: 'ambient-videojuegos', label: 'Ambient / Música de Videojuegos' },
 ];
+
+export const SONG_GENRE_GROOVE_MAP: Record<SongGenreId, StylePreset['groovePattern']> = {
+  funk: 'funk',
+  jazz: 'jazz',
+  gospel: 'gospel',
+  worship: 'worship',
+  blues: 'blues',
+  salsa: 'salsa',
+  cumbia: 'cumbia',
+  corrido: 'corrido',
+  pentecostal: 'pentecostal',
+  bolero: 'bolero',
+  'prog-metal': 'anime-epic',
+  'gospel-moderno': 'gospel',
+  'anime-epico': 'anime-epic',
+  'anime-fantasia': 'anime-fantasy',
+  'cine-aventura': 'cinema-adventure',
+  'rock-industrial': 'industrial-rock',
+  'balada-dramatica': 'power-ballad',
+  'cancion-mexicana': 'mexican-ballad',
+  'infantil-narrativa': 'foxtrot',
+  'regueton-urbano': 'reggaeton',
+  'kpop-electronico': 'kpop',
+  'electronica-edm': 'edm',
+  'ambient-videojuegos': 'ambient',
+};
 
 export type SongChordQuality =
   | 'maj'
   | 'min'
+  | 'dim'
+  | '6'
   | '7'
   | 'm7'
+  | 'm6'
   | 'maj7'
+  | 'maj7sharp11'
+  | 'maj9'
   | 'm7b5'
   | 'dim7'
   | '9'
@@ -42,6 +109,7 @@ export type SongChordQuality =
   | '7b9'
   | '7#9'
   | '7alt'
+  | 'sus2'
   | 'sus4'
   | '7sus4'
   | 'add2';
@@ -66,6 +134,18 @@ const QUALITY_SPECS: Record<SongChordQuality, QualitySpec> = {
     degrees: ['1', 'b3', '5'],
     formula: '1 - b3 - 5',
   },
+  dim: {
+    suffix: '°',
+    intervals: [0, 3, 6],
+    degrees: ['1', 'b3', 'b5'],
+    formula: '1 - b3 - b5',
+  },
+  '6': {
+    suffix: '6',
+    intervals: [0, 4, 7, 9],
+    degrees: ['1', '3', '5', '6'],
+    formula: '1 - 3 - 5 - 6',
+  },
   '7': {
     suffix: '7',
     intervals: [0, 4, 7, 10],
@@ -78,11 +158,29 @@ const QUALITY_SPECS: Record<SongChordQuality, QualitySpec> = {
     degrees: ['1', 'b3', '5', 'b7'],
     formula: '1 - b3 - 5 - b7',
   },
+  m6: {
+    suffix: 'm6',
+    intervals: [0, 3, 7, 9],
+    degrees: ['1', 'b3', '5', '6'],
+    formula: '1 - b3 - 5 - 6',
+  },
   maj7: {
     suffix: 'Maj7',
     intervals: [0, 4, 7, 11],
     degrees: ['1', '3', '5', '7'],
     formula: '1 - 3 - 5 - 7',
+  },
+  maj7sharp11: {
+    suffix: 'Maj7#11',
+    intervals: [0, 4, 7, 11, 18],
+    degrees: ['1', '3', '5', '7', '#11'],
+    formula: '1 - 3 - 5 - 7 - #11',
+  },
+  maj9: {
+    suffix: 'Maj9',
+    intervals: [0, 4, 7, 11, 14],
+    degrees: ['1', '3', '5', '7', '9'],
+    formula: '1 - 3 - 5 - 7 - 9',
   },
   m7b5: {
     suffix: 'm7b5',
@@ -131,6 +229,12 @@ const QUALITY_SPECS: Record<SongChordQuality, QualitySpec> = {
     intervals: [0, 4, 8, 10, 15],
     degrees: ['1', '3', '#5', 'b7', '#9'],
     formula: '1 - 3 - #5 - b7 - #9',
+  },
+  sus2: {
+    suffix: 'sus2',
+    intervals: [0, 2, 7],
+    degrees: ['1', '2', '5'],
+    formula: '1 - 2 - 5',
   },
   sus4: {
     suffix: 'sus4',
@@ -1171,6 +1275,1257 @@ export const SONGBOOK_SONGS: SongEntry[] = [
       { rootOffset: 9, quality: '7', roman: 'VI7' },
       { rootOffset: 2, quality: 'm7', roman: 'iim7' },
       { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+
+  // ======================== METAL PROGRESIVO / SINFÓNICO (3) ========================
+  {
+    id: 'pull-me-under',
+    title: 'Pull Me Under',
+    artist: 'Dream Theater',
+    genre: 'prog-metal',
+    genreLabel: 'Metal Progresivo / Sinfónico',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 102,
+    progressionTag: 'i - bVIMaj7 - bVIIsus2 - V7sus4',
+    teachingNote:
+      'Enseña cómo los acordes suspendidos (bVIIsus2 y V7sus4) amplían la atmósfera progresiva antes de resolver a la tónica menor.',
+    harmonicSecret:
+      'Combina el peso del metal progresivo con arpegios cristalinos: parte de la tónica menor (Em), abre el horizonte con bVIMaj7 (CMaj7) y suspende la tensión mediante Dsus2 y B7sus4 para prolongar el suspenso dramático.',
+    searchKeywords: [
+      'dream theater',
+      'metal progresivo',
+      'sinfonico',
+      'suspendidos',
+      'em',
+      'cmaj7',
+      'dsus2',
+      'b7sus4',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 10, quality: 'sus2', roman: 'bVIIsus2' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+    ],
+  },
+  {
+    id: 'sea-of-lies',
+    title: 'Sea of Lies',
+    artist: 'Symphony X',
+    genre: 'prog-metal',
+    genreLabel: 'Metal Progresivo / Sinfónico',
+    tonicPc: 5, // Fm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 132,
+    progressionTag: 'i - bVIMaj7 - bII/1 - V7b9',
+    teachingNote:
+      'Enseña la fusión neoclásica entre el modo Frigio sobre pedal de tónica (bII/1) y el dominante alterado V7b9 de la Escala Menor Armónica.',
+    harmonicSecret:
+      'Refleja el sello neoclásico de Symphony X: mantiene la nota pedal de tónica bajo el acorde frigio bII/1 (Gb/F) y descarga toda la tensión hacia el dominante C7b9, evocando la fuerza dramática del barroco orquestal.',
+    searchKeywords: [
+      'symphony x',
+      'metal progresivo',
+      'neoclasico',
+      'frigio',
+      'pedal',
+      'fm',
+      'gb/f',
+      'c7b9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 1, quality: 'maj', bassOffset: 0, roman: 'bII/1', preferSpelling: 'flat' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'nemo',
+    title: 'Nemo',
+    artist: 'Nightwish',
+    genre: 'prog-metal',
+    genreLabel: 'Metal Progresivo / Sinfónico',
+    tonicPc: 2, // Dm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 120,
+    progressionTag: 'i - bVI - bVIIsus4 - V7',
+    teachingNote:
+      'Enseña cómo la cadencia épica menor (i – bVI – bVIIsus4) gana impulso teatral al rematar con el dominante mayor V7.',
+    harmonicSecret:
+      'Une la grandeza coral del metal sinfónico (Dm → Bb → Csus4) con el giro incisivo del dominante mayor A7 (V7), contrastando el color oscuro del modo eólico con la atracción magnética de la sensible Do#.',
+    searchKeywords: [
+      'nightwish',
+      'metal sinfonico',
+      'cadencia epica',
+      'dm',
+      'bb',
+      'csus4',
+      'a7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 10, quality: 'sus4', roman: 'bVIIsus4' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+
+  // ======================== GOSPEL MODERNO (3) ========================
+  {
+    id: 'i-smile',
+    title: 'I Smile',
+    artist: 'Kirk Franklin',
+    genre: 'gospel-moderno',
+    genreLabel: 'Gospel Moderno',
+    tonicPc: 8, // Ab
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 86,
+    progressionTag: 'IMaj7 - V7#9/vi - vi9 - IVMaj9',
+    teachingNote:
+      'Enseña el acorde de paso dominante secundario alterado V7#9/vi para disparar la llegada expresiva al sexto grado menor con novena.',
+    harmonicSecret:
+      'Arranca con un radiante AbMaj7 e inyecta fuego góspel mediante el dominante secundario alterado C7#9 (V7#9/vi), creando una fricción soul irresistible que aterriza con suavidad sobre Fm9 y DbMaj9.',
+    searchKeywords: [
+      'kirk franklin',
+      'gospel moderno',
+      'dominante secundario',
+      'acorde de paso',
+      'abmaj7',
+      'c7#9',
+      'fm9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 4, quality: '7#9', roman: 'V7#9/vi' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+      { rootOffset: 5, quality: 'maj9', roman: 'IVMaj9' },
+    ],
+  },
+  {
+    id: 'break-every-chain',
+    title: 'Break Every Chain',
+    artist: 'Tasha Cobbs',
+    genre: 'gospel-moderno',
+    genreLabel: 'Gospel Moderno',
+    tonicPc: 9, // A
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 72,
+    progressionTag: 'vi9 - IVMaj9 - I/3 - V7sus4',
+    teachingNote:
+      'Enseña cómo enriquecer el ciclo vi – IV – I – V con novenas, primera inversión ascendente (I/3) y suspensión dominante V7sus4.',
+    harmonicSecret:
+      'Transforma cuatro grados diatónicos en un clímax monumental: viste el vi y el IV con novenas (F#m9, DMaj9), enlaza el bajo por paso conjunto con I/3 (A/C#) y suspende la tercera en E7sus4 para sostener la intensidad coral.',
+    searchKeywords: [
+      'tasha cobbs',
+      'gospel moderno',
+      'inversion',
+      'v7sus4',
+      'f#m9',
+      'dmaj9',
+      'a/c#',
+    ],
+    chords: [
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+      { rootOffset: 5, quality: 'maj9', roman: 'IVMaj9' },
+      { rootOffset: 0, quality: 'maj', bassOffset: 4, roman: 'I/3' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+    ],
+  },
+  {
+    id: 'friend-of-god',
+    title: 'Friend of God',
+    artist: 'Israel Houghton',
+    genre: 'gospel-moderno',
+    genreLabel: 'Gospel Moderno',
+    tonicPc: 2, // D
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 118,
+    progressionTag: 'IMaj7 - vi9 - IVMaj7 - iv6',
+    teachingNote:
+      'Enseña la cadencia plagal extendida con intercambio modal (IVMaj7 → iv6 → IMaj7) y su conducción cromática descendente interna.',
+    harmonicSecret:
+      'Cierra el ciclo con la firma armónica del góspel contemporáneo: convierte el cuarto grado mayor (GMaj7) en subdominante menor con sexta (Gm6), trazando una voz interior descendente (Si → Sib → La) cargada de calidez y júbilo.',
+    searchKeywords: [
+      'israel houghton',
+      'gospel moderno',
+      'cadencia plagal',
+      'intercambio modal',
+      'iv6',
+      'gm6',
+      'dmaj7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+      { rootOffset: 5, quality: 'maj7', roman: 'IVMaj7' },
+      { rootOffset: 5, quality: 'm6', roman: 'iv6', preferSpelling: 'flat' },
+    ],
+  },
+
+  // ======================== ANIME ÉPICO / ACCIÓN (3) ========================
+  {
+    id: 'youseebiggirl',
+    title: 'YouSeeBIGGIRL/T:T',
+    artist: 'Hiroyuki Sawano (Attack on Titan)',
+    genre: 'anime-epico',
+    genreLabel: 'Anime Épico / Acción',
+    tonicPc: 2, // Dm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 128,
+    progressionTag: 'i - bVIMaj7 - bVII - V7b9',
+    teachingNote:
+      'Enseña la cadencia épica menor (i – bVIMaj7 – bVII) potenciada con el dominante trágico V7b9 de la Escala Menor Armónica.',
+    harmonicSecret:
+      'Edifica la tensión apoteósica característica de Hiroyuki Sawano: eleva el relato desde Dm pasando por la amplitud de BbMaj7 y el empuje heroico de C, para desgarrar el clímax con A7b9 antes de reiniciar.',
+    searchKeywords: [
+      'hiroyuki sawano',
+      'attack on titan',
+      'shingeki no kyojin',
+      'anime epico',
+      'bvi-bvii-i',
+      'dm',
+      'a7b9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 10, quality: 'maj', roman: 'bVII' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'girei-pains-theme',
+    title: 'Girei (Tema de Pain · Naruto Shippuden)',
+    artist: 'Yasuharu Takanashi',
+    genre: 'anime-epico',
+    genreLabel: 'Anime Épico / Acción',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 112,
+    progressionTag: 'bVIMaj7 - bVII - V7/3 - i',
+    teachingNote:
+      'Enseña el ascenso heroico-trágico con bajo cromático (bVI → bVII → V7/3 → i) sobre la sensible en el bajo.',
+    harmonicSecret:
+      'Arranca en suspenso sobre bVIMaj7 (CMaj7) y escala paso a paso por bVII (D) hasta la primera inversión del dominante V7/3 (B7/D#), trazando una línea de bajo ascendente (Do → Re → Re# → Mi) de enorme solemnidad coral.',
+    searchKeywords: [
+      'yasuharu takanashi',
+      'naruto',
+      'shippuden',
+      'pain',
+      'anime epico',
+      'b7/d#',
+      'em',
+    ],
+    chords: [
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 10, quality: 'maj', roman: 'bVII' },
+      { rootOffset: 7, quality: '7', bassOffset: 11, roman: 'V7/3' },
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+    ],
+  },
+  {
+    id: 'gurenge',
+    title: 'Gurenge',
+    artist: 'LiSA (Demon Slayer)',
+    genre: 'anime-epico',
+    genreLabel: 'Anime Épico / Acción',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 135,
+    progressionTag: 'bVI - bVII - v7 - i (Camino Real)',
+    teachingNote:
+      'Enseña la célebre progresión japonesa "Camino Real" (Ōdō Shinkō) en tonalidad menor (bVI – bVII – v7 – i).',
+    harmonicSecret:
+      'Emplea la fórmula estrella del anime de acción: evita el dominante tradicional y enlaza bVI (C) y bVII (D) a través del quinto grado menor (Bm7) hacia Em, logrando velocidad, emoción épica y un coro inolvidable.',
+    searchKeywords: [
+      'lisa',
+      'demon slayer',
+      'kimetsu no yaiba',
+      'anime epico',
+      'camino real',
+      'odo shinko',
+      'em',
+    ],
+    chords: [
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 10, quality: 'maj', roman: 'bVII' },
+      { rootOffset: 7, quality: 'm7', roman: 'v7' },
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+    ],
+  },
+
+  // ======================== ANIME FANTASÍA / ORQUESTAL (3) ========================
+  {
+    id: 'merry-go-round-of-life',
+    title: 'Merry-Go-Round of Life',
+    artist: 'Joe Hisaishi (El Castillo Ambulante)',
+    genre: 'anime-fantasia',
+    genreLabel: 'Anime Fantasía / Orquestal',
+    tonicPc: 7, // Gm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 106,
+    progressionTag: 'i - iv7 - bIIMaj7 (Napolitana) - V7b9',
+    teachingNote:
+      'Enseña el color cinematográfico de la sexta napolitana extendida (bIIMaj7) resolviendo hacia el dominante V7b9 en tonalidad menor.',
+    harmonicSecret:
+      'Ilustra la elegancia romántica de Joe Hisaishi: tras establecer Gm y Cm7, desliza la armonía hacia el acorde napolitano bIIMaj7 (AbMaj7) antes del giro clásico V7b9 (D7b9), creando un vals nostálgico y mágico.',
+    searchKeywords: [
+      'joe hisaishi',
+      'studio ghibli',
+      'howl',
+      'castillo ambulante',
+      'napolitana',
+      'anime fantasia',
+      'gm',
+      'abmaj7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 5, quality: 'm7', roman: 'iv7' },
+      { rootOffset: 1, quality: 'maj7', roman: 'bIIMaj7', preferSpelling: 'flat' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'one-summers-day',
+    title: "One Summer's Day",
+    artist: 'Joe Hisaishi (El Viaje de Chihiro)',
+    genre: 'anime-fantasia',
+    genreLabel: 'Anime Fantasía / Orquestal',
+    tonicPc: 0, // C
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 84,
+    progressionTag: 'IVMaj9 - iv6 - iii7 - vi9',
+    teachingNote:
+      'Enseña extensiones líricas de novena (IVMaj9, vi9) enlazadas mediante intercambio modal menor (iv6) para crear nostalgia poética.',
+    harmonicSecret:
+      'Es la esencia sonora de Studio Ghibli: suspende la llegada a la tónica comenzando en FMaj9, conmueve con el préstamo menor Fm6 (bajada cromática La → Lab → Sol) y reposa con delicadeza entre Em7 y Am9.',
+    searchKeywords: [
+      'joe hisaishi',
+      'spirited away',
+      'chihiro',
+      'studio ghibli',
+      'intercambio modal',
+      'fmaj9',
+      'fm6',
+    ],
+    chords: [
+      { rootOffset: 5, quality: 'maj9', roman: 'IVMaj9' },
+      { rootOffset: 5, quality: 'm6', roman: 'iv6', preferSpelling: 'flat' },
+      { rootOffset: 4, quality: 'm7', roman: 'iii7' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+    ],
+  },
+  {
+    id: 'voices-yoko-kanno',
+    title: 'Voices (Macross Plus)',
+    artist: 'Yoko Kanno',
+    genre: 'anime-fantasia',
+    genreLabel: 'Anime Fantasía / Orquestal',
+    tonicPc: 3, // Eb
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 92,
+    progressionTag: 'IMaj9 - bVIIMaj7 - IVMaj9 - iv6',
+    teachingNote:
+      'Enseña la combinación de intercambio modal mixolidio (bVIIMaj7) y subdominante menor (iv6) con extensiones orquestales de novena.',
+    harmonicSecret:
+      'Muestra el genio orquestal de Yoko Kanno: abre con el brillo amplio de EbMaj9, flota hacia el préstamo mixolidio DbMaj7 (bVIIMaj7) y cierra con el contraste agridulce entre AbMaj9 y Abm6.',
+    searchKeywords: [
+      'yoko kanno',
+      'macross plus',
+      'anime fantasia',
+      'orquestal',
+      'intercambio modal',
+      'ebmaj9',
+      'dbmaj7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj9', roman: 'IMaj9' },
+      { rootOffset: 10, quality: 'maj7', roman: 'bVIIMaj7' },
+      { rootOffset: 5, quality: 'maj9', roman: 'IVMaj9' },
+      { rootOffset: 5, quality: 'm6', roman: 'iv6', preferSpelling: 'flat' },
+    ],
+  },
+
+  // ======================== CINE / SOUNDTRACK DE AVENTURA (3) ========================
+  {
+    id: 'star-wars-main-theme',
+    title: 'Star Wars (Main Theme)',
+    artist: 'John Williams',
+    genre: 'cine-aventura',
+    genreLabel: 'Cine / Soundtrack de Aventura',
+    tonicPc: 10, // Bb
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 108,
+    progressionTag: 'I - bVII/1 - IV/1 - V7sus4',
+    teachingNote:
+      'Enseña la fanfarria heroica sobre nota pedal de tónica combinando intercambio modal mixolidio (bVII/1) y suspensión dominante.',
+    harmonicSecret:
+      'Sostiene un imponente pedal de bajo en Sib mientras los metales alternan la tónica (Bb), el acorde mixolidio bVII/1 (Ab/Bb) y el IV/1 (Eb/Bb), culminando en una suspensión brillante F7sus4 que proyecta aventura galáctica.',
+    searchKeywords: [
+      'john williams',
+      'star wars',
+      'cine',
+      'soundtrack',
+      'aventura',
+      'mixolidio',
+      'pedal',
+      'bb',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 10, quality: 'maj', bassOffset: 0, roman: 'bVII/1' },
+      { rootOffset: 5, quality: 'maj', bassOffset: 0, roman: 'IV/1' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+    ],
+  },
+  {
+    id: 'hes-a-pirate',
+    title: "He's a Pirate",
+    artist: 'Hans Zimmer y Klaus Badelt',
+    genre: 'cine-aventura',
+    genreLabel: 'Cine / Soundtrack de Aventura',
+    tonicPc: 2, // Dm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 132,
+    progressionTag: 'i - bVI - bIII - V7',
+    teachingNote:
+      'Enseña la alternancia cinematográfica entre grados mayores del modo menor natural (bVI, bIII) y el regreso incisivo con dominante V7.',
+    harmonicSecret:
+      'Impulsa la sensación de persecución en alta mar saltando de Dm hacia las tríadas heroicas Bb (bVI) y F (bIII), para luego clavar la tensión en A7 (V7) y relanzar el tema con energía inagotable.',
+    searchKeywords: [
+      'hans zimmer',
+      'klaus badelt',
+      'piratas del caribe',
+      'cine',
+      'soundtrack',
+      'aventura',
+      'dm',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 3, quality: 'maj', roman: 'bIII' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'concerning-hobbits',
+    title: 'Concerning Hobbits',
+    artist: 'Howard Shore (El Señor de los Anillos)',
+    genre: 'cine-aventura',
+    genreLabel: 'Cine / Soundtrack de Aventura',
+    tonicPc: 2, // D
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 104,
+    progressionTag: 'I2 - IV/1 - V/3 - vi7',
+    teachingNote:
+      'Enseña el color pastoral cinematográfico mediante acordes abiertos (I2), pedal de tónica (IV/1) y línea de bajo descendente (V/3 → vi7).',
+    harmonicSecret:
+      'Evoca la calidez de La Comarca abriendo con la luminosidad celta de D2 y el pedal sereno G/D, antes de conducir el bajo por grados conjuntos (Re → Do# → Si) con A/C# hacia la ternura de Bm7.',
+    searchKeywords: [
+      'howard shore',
+      'lord of the rings',
+      'senor de los anillos',
+      'hobbits',
+      'cine',
+      'soundtrack',
+      'aventura',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'add2', roman: 'I2' },
+      { rootOffset: 5, quality: 'maj', bassOffset: 0, roman: 'IV/1' },
+      { rootOffset: 7, quality: 'maj', bassOffset: 11, roman: 'V/3' },
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+    ],
+  },
+
+  // ======================== ROCK INDUSTRIAL (3) ========================
+  {
+    id: 'closer-nin',
+    title: 'Closer',
+    artist: 'Nine Inch Nails',
+    genre: 'rock-industrial',
+    genreLabel: 'Rock Industrial',
+    tonicPc: 9, // Am
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 90,
+    progressionTag: 'i - bII/1 - bV°7 - V7b9',
+    teachingNote:
+      'Enseña la tensión mecánica del rock industrial usando choque frigio sobre pedal (bII/1), tritono disminuido (bV°7) y dominante b9.',
+    harmonicSecret:
+      'Sostiene una atmósfera hipnótica y opresiva al frotar el acorde frigio Bb sobre la nota pedal de La (Bb/A), cortar la armonía con el tritono simétrico Eb°7 y rematar con la aspereza de E7b9.',
+    searchKeywords: [
+      'nine inch nails',
+      'trent reznor',
+      'rock industrial',
+      'frigio',
+      'tritono',
+      'cromatico',
+      'am',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 1, quality: 'maj', bassOffset: 0, roman: 'bII/1', preferSpelling: 'flat' },
+      { rootOffset: 6, quality: 'dim7', roman: 'bV°7', preferSpelling: 'flat' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'du-hast',
+    title: 'Du Hast',
+    artist: 'Rammstein',
+    genre: 'rock-industrial',
+    genreLabel: 'Rock Industrial',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 125,
+    progressionTag: 'i - bII (Frigio) - bVI - V7b9',
+    teachingNote:
+      'Enseña el choque de semitono frigio (i → bII) combinado con bVI y V7b9 para lograr un pulso industrial contundente.',
+    harmonicSecret:
+      'Exprime la dureza del modo Mi Frigio al enfrentar directamente la tónica Em contra F Mayor (medio tono arriba), reforzando la marcha implacable con el bloque de bVI (C) y la tensión cortante de B7b9.',
+    searchKeywords: [
+      'rammstein',
+      'rock industrial',
+      'frigio',
+      'semitono',
+      'em',
+      'f',
+      'b7b9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 1, quality: 'maj', roman: 'bII' },
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'the-beautiful-people',
+    title: 'The Beautiful People',
+    artist: 'Marilyn Manson',
+    genre: 'rock-industrial',
+    genreLabel: 'Rock Industrial',
+    tonicPc: 2, // Dm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 144,
+    progressionTag: 'i - bV° (Tritono) - bII (Frigio) - i',
+    teachingNote:
+      'Enseña el color disonante del modo Locrio/Frigio combinando el tritono disminuido bV° y la resolución cromática descendente bII → i.',
+    harmonicSecret:
+      'Su riff inconfundible renuncia a las cadencias tradicionales y construye máxima tensión alrededor del tritono disminuido Ab° (bV°) y el golpe frigio Eb (bII), que cae por semitono de regreso sobre Dm.',
+    searchKeywords: [
+      'marilyn manson',
+      'rock industrial',
+      'locrio',
+      'frigio',
+      'tritono',
+      'dm',
+      'eb',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 6, quality: 'dim', roman: 'bV°', preferSpelling: 'flat' },
+      { rootOffset: 1, quality: 'maj', roman: 'bII', preferSpelling: 'flat' },
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+    ],
+  },
+
+  // ======================== BALADA DRAMÁTICA (POWER BALLAD) (3) ========================
+  {
+    id: 'love-of-my-life',
+    title: 'Love of My Life',
+    artist: 'Queen',
+    genre: 'balada-dramatica',
+    genreLabel: 'Balada Dramática (Power Ballad)',
+    tonicPc: 0, // C
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 78,
+    progressionTag: 'I - V7/vi - vi7 - iv7',
+    teachingNote:
+      'Enseña cómo el dominante secundario V7/vi y el intercambio modal menor iv7 crean un giro dramático inolvidable antes de volver a I.',
+    harmonicSecret:
+      'Refleja la teatralidad romántica de Freddie Mercury: dispara el dominante secundario E7 hacia Am7 y desgarra el corazón de la frase con el préstamo menor iv7 (Fm7), resolviendo por semitono descendente (Lab → Sol) hacia Do.',
+    searchKeywords: [
+      'queen',
+      'freddie mercury',
+      'bohemian rhapsody',
+      'balada dramatica',
+      'power ballad',
+      'intercambio modal',
+      'iv7',
+      'fm7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 4, quality: '7', roman: 'V7/vi' },
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+      { rootOffset: 5, quality: 'm7', roman: 'iv7', preferSpelling: 'flat' },
+    ],
+  },
+  {
+    id: 'i-will-always-love-you',
+    title: 'I Will Always Love You',
+    artist: 'Whitney Houston',
+    genre: 'balada-dramatica',
+    genreLabel: 'Balada Dramática (Power Ballad)',
+    tonicPc: 9, // A
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 68,
+    progressionTag: 'I - vi7 - IV2 - V7sus4',
+    teachingNote:
+      'Enseña la arquitectura de clímax de la power ballad y permite practicar su célebre modulación directa subiendo +2 semitonos en el Transportador.',
+    harmonicSecret:
+      'Equilibra intimidad y grandeza vocal pasando de A a F#m7, abriendo el registro con D2 y reteniendo la resolución en E7sus4: prueba subir la tonalidad con el botón +1 dos veces durante el loop para revivir su modulación directa.',
+    searchKeywords: [
+      'whitney houston',
+      'dolly parton',
+      'balada dramatica',
+      'power ballad',
+      'modulacion directa',
+      'climax',
+      'e7sus4',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+      { rootOffset: 5, quality: 'add2', roman: 'IV2' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+    ],
+  },
+  {
+    id: 'i-dont-want-to-miss-a-thing',
+    title: "I Don't Want to Miss a Thing",
+    artist: 'Aerosmith',
+    genre: 'balada-dramatica',
+    genreLabel: 'Balada Dramática (Power Ballad)',
+    tonicPc: 2, // D
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 62,
+    progressionTag: 'I - V/3 - vi7 - iv7',
+    teachingNote:
+      'Enseña la combinación clásica de bajo descendente escalonado (I → V/3 → vi7) con el golpe emocional del intercambio modal iv7.',
+    harmonicSecret:
+      'Conduce el bajo con suavidad cinematográfica (Re → Do# → Si usando A/C#) y corona la frase con el intercambio modal Gm7 (iv7): ese contraste entre luz mayor y melancolía menor prepara el estallido del estribillo.',
+    searchKeywords: [
+      'aerosmith',
+      'diane warren',
+      'balada dramatica',
+      'power ballad',
+      'intercambio modal',
+      'iv7',
+      'a/c#',
+      'gm7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 7, quality: 'maj', bassOffset: 11, roman: 'V/3' },
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+      { rootOffset: 5, quality: 'm7', roman: 'iv7', preferSpelling: 'flat' },
+    ],
+  },
+
+  // ======================== CANCIÓN MEXICANA / BALADA ROMÁNTICA (3) ========================
+  {
+    id: 'querida',
+    title: 'Querida',
+    artist: 'Juan Gabriel',
+    genre: 'cancion-mexicana',
+    genreLabel: 'Canción Mexicana / Balada Romántica',
+    tonicPc: 9, // A
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 94,
+    progressionTag: 'I - #I°7 - ii7 - V7',
+    teachingNote:
+      'Enseña cómo el acorde disminuido de paso ascendente (#I°7) suaviza con elegancia cromática el enlace entre I y ii7 en la balada mexicana.',
+    harmonicSecret:
+      'Captura el lirismo inconfundible de Juan Gabriel: inserta A#°7 (#I°7) entre La Mayor y Si menor 7 para hacer caminar el bajo por semitono ascendente (La → La# → Si) antes de desahogar la frase sobre E7.',
+    searchKeywords: [
+      'juan gabriel',
+      'cancion mexicana',
+      'balada romantica',
+      'disminuido de paso',
+      '#i°7',
+      'querida',
+      'a#dim7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 1, quality: 'dim7', roman: '#I°7', preferSpelling: 'sharp' },
+      { rootOffset: 2, quality: 'm7', roman: 'ii7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'el-triste',
+    title: 'El Triste',
+    artist: 'José José (Roberto Cantoral)',
+    genre: 'cancion-mexicana',
+    genreLabel: 'Canción Mexicana / Balada Romántica',
+    tonicPc: 9, // Am
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 72,
+    progressionTag: 'i - V7/iv (1ª inv.) - iv7 - V7b9',
+    teachingNote:
+      'Enseña el uso dramático del dominante secundario invertido V7/iv (A7/C#) hacia el cuarto grado menor y el clímax con V7b9.',
+    harmonicSecret:
+      'Obra cumbre de Roberto Cantoral en la voz de José José: transforma la tónica Am en el dominante secundario invertido A7/C# para conducir el bajo hacia Dm7 (La → Do# → Re) y coronar el drama con E7b9.',
+    searchKeywords: [
+      'jose jose',
+      'roberto cantoral',
+      'el triste',
+      'cancion mexicana',
+      'balada romantica',
+      'dominante secundario',
+      'e7b9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 0, quality: '7', bassOffset: 4, roman: 'V7/iv' },
+      { rootOffset: 5, quality: 'm7', roman: 'iv7' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'la-incondicional',
+    title: 'La Incondicional',
+    artist: 'Luis Miguel (Juan Carlos Calderón)',
+    genre: 'cancion-mexicana',
+    genreLabel: 'Canción Mexicana / Balada Romántica',
+    tonicPc: 3, // Eb
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 74,
+    progressionTag: 'IMaj7 - V7/vi - vi9 - IVMaj7',
+    teachingNote:
+      'Enseña el giro romántico con dominante secundario V7/vi hacia el relativo menor con novena (vi9) y apertura sobre IVMaj7.',
+    harmonicSecret:
+      'Sello orquestal de Juan Carlos Calderón para Luis Miguel: rompe la calma de EbMaj7 con el dominante secundario G7 (V7/vi), cuya sensible Si natural empuja con pasión hacia Cm9 y la amplitud luminosa de AbMaj7.',
+    searchKeywords: [
+      'luis miguel',
+      'juan carlos calderon',
+      'la incondicional',
+      'cancion mexicana',
+      'balada romantica',
+      'dominante secundario',
+      'cm9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 4, quality: '7', roman: 'V7/vi' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+      { rootOffset: 5, quality: 'maj7', roman: 'IVMaj7' },
+    ],
+  },
+
+  // ======================== MÚSICA INFANTIL NARRATIVA / FOXTROT (3) ========================
+  {
+    id: 'el-raton-vaquero',
+    title: 'El Ratón Vaquero',
+    artist: 'Francisco Gabilondo Soler "Cri-Crí"',
+    genre: 'infantil-narrativa',
+    genreLabel: 'Música Infantil Narrativa / Foxtrot',
+    tonicPc: 0, // C
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 124,
+    progressionTag: 'I6 - V7/ii - V7/V - V7 (Foxtrot)',
+    teachingNote:
+      'Enseña la cadena juguetona de dominantes secundarios por ciclo de quintas (I6 → VI7 → II7 → V7) clásica del foxtrot y el ragtime.',
+    harmonicSecret:
+      'Refleja el ingenio teatral de Cri-Crí: parte de un alegre C6 y encadena tres dominantes en cascada (A7 → D7 → G7), impulsando el relato con picardía y un bajo caminante inconfundible.',
+    searchKeywords: [
+      'cri-cri',
+      'cri cri',
+      'francisco gabilondo soler',
+      'raton vaquero',
+      'foxtrot',
+      'infantil',
+      'dominantes secundarios',
+    ],
+    chords: [
+      { rootOffset: 0, quality: '6', roman: 'I6' },
+      { rootOffset: 9, quality: '7', roman: 'V7/ii' },
+      { rootOffset: 2, quality: '7', roman: 'V7/V' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'la-patita',
+    title: 'La Patita',
+    artist: 'Francisco Gabilondo Soler "Cri-Crí"',
+    genre: 'infantil-narrativa',
+    genreLabel: 'Música Infantil Narrativa / Foxtrot',
+    tonicPc: 5, // F
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 112,
+    progressionTag: 'I6 - #I°7 - ii7 - V7',
+    teachingNote:
+      'Enseña el cromatismo narrativo con acorde disminuido de paso (#I°7) enlazado al giro II–V del foxtrot tradicional.',
+    harmonicSecret:
+      'Imita los pasos apresurados de La Patita rumbo al mercado: el acorde disminuido cromático F#°7 (#I°7) desliza el bajo medio tono arriba desde F6 hacia el clásico II–V (Gm7 → C7) lleno de humor musical.',
+    searchKeywords: [
+      'cri-cri',
+      'cri cri',
+      'francisco gabilondo soler',
+      'la patita',
+      'foxtrot',
+      'infantil',
+      'cromatico',
+      'disminuido',
+    ],
+    chords: [
+      { rootOffset: 0, quality: '6', roman: 'I6' },
+      { rootOffset: 1, quality: 'dim7', roman: '#I°7', preferSpelling: 'sharp' },
+      { rootOffset: 2, quality: 'm7', roman: 'ii7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'caminito-de-la-escuela',
+    title: 'Caminito de la Escuela',
+    artist: 'Francisco Gabilondo Soler "Cri-Crí"',
+    genre: 'infantil-narrativa',
+    genreLabel: 'Música Infantil Narrativa / Foxtrot',
+    tonicPc: 7, // G
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 118,
+    progressionTag: 'I - I/3 - IV - #IV°7',
+    teachingNote:
+      'Enseña el bajo caminante ascendente (I → I/3 → IV → #IV°7) que genera movimiento continuo y alegría narrativa.',
+    harmonicSecret:
+      'Dibuja el desfile de los animalitos con una línea de bajo ascendente impecable (Sol → Si → Do → Do#): la primera inversión G/B suaviza el arranque y el acorde disminuido C#°7 (#IV°7) empuja de vuelta hacia el dominante.',
+    searchKeywords: [
+      'cri-cri',
+      'cri cri',
+      'francisco gabilondo soler',
+      'caminito de la escuela',
+      'foxtrot',
+      'infantil',
+      'bajo caminante',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 0, quality: 'maj', bassOffset: 4, roman: 'I/3' },
+      { rootOffset: 5, quality: 'maj', roman: 'IV' },
+      { rootOffset: 6, quality: 'dim7', roman: '#IV°7', preferSpelling: 'sharp' },
+    ],
+  },
+
+  // ======================== REGUETÓN / URBANO (3) ========================
+  {
+    id: 'dakiti',
+    title: 'Dákiti',
+    artist: 'Bad Bunny y Jhayco',
+    genre: 'regueton-urbano',
+    genreLabel: 'Reguetón / Urbano',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 110,
+    progressionTag: 'i7 - bVIMaj7 - iv7 - v7 (Eólico)',
+    teachingNote:
+      'Enseña el ciclo menor eólico con cuatríadas diatónicas sin dominante mayor, base del sonido atmosférico del reguetón contemporáneo.',
+    harmonicSecret:
+      'Marca la estética nocturna del urbano moderno: sustituye el dominante clásico por v7 (Bm7) y encadena Em7 → CMaj7 → Am7 → Bm7, logrando un ciclo hipnótico y envolvente sobre la síncopa del dembow.',
+    searchKeywords: [
+      'bad bunny',
+      'jhayco',
+      'dakiti',
+      'regueton',
+      'urbano',
+      'eolico',
+      'dembow',
+      'em7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'm7', roman: 'i7' },
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 5, quality: 'm7', roman: 'iv7' },
+      { rootOffset: 7, quality: 'm7', roman: 'v7' },
+    ],
+  },
+  {
+    id: 'gasolina',
+    title: 'Gasolina',
+    artist: 'Daddy Yankee',
+    genre: 'regueton-urbano',
+    genreLabel: 'Reguetón / Urbano',
+    tonicPc: 5, // Fm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 96,
+    progressionTag: 'i - bII (Frigio) - i - V7b9',
+    teachingNote:
+      'Enseña la tensión rítmico-armónica del modo Frigio (i ↔ bII) rematada con el filo del dominante V7b9.',
+    harmonicSecret:
+      'Demuestra que la fuerza del reguetón clásico está en la fricción de semitono: alterna Fm con el grado frigio Gb (bII) y descarga tensión con C7b9 para encender el golpe percusivo del dembow.',
+    searchKeywords: [
+      'daddy yankee',
+      'gasolina',
+      'regueton',
+      'urbano',
+      'frigio',
+      'dembow',
+      'fm',
+      'gb',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 1, quality: 'maj', roman: 'bII', preferSpelling: 'flat' },
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'mi-gente',
+    title: 'Mi Gente',
+    artist: 'J Balvin y Willy William',
+    genre: 'regueton-urbano',
+    genreLabel: 'Reguetón / Urbano',
+    tonicPc: 9, // Am
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 105,
+    progressionTag: 'i - bII (Frigio) - bVII - i',
+    teachingNote:
+      'Enseña el cruce modal entre el grado frigio bII y el grado eólico bVII alrededor de la tónica menor.',
+    harmonicSecret:
+      'Enmarca la tónica Am entre sus dos vecinos más expresivos: el exótico semitono superior Bb (bII frigio) y el impulso bailable de G (bVII), creando un bucle magnético que funciona al instante en la pista.',
+    searchKeywords: [
+      'j balvin',
+      'willy william',
+      'mi gente',
+      'regueton',
+      'urbano',
+      'frigio',
+      'eolico',
+      'am',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 1, quality: 'maj', roman: 'bII', preferSpelling: 'flat' },
+      { rootOffset: 10, quality: 'maj', roman: 'bVII' },
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+    ],
+  },
+
+  // ======================== K-POP / POP ELECTRÓNICO (3) ========================
+  {
+    id: 'dynamite-bts',
+    title: 'Dynamite',
+    artist: 'BTS',
+    genre: 'kpop-electronico',
+    genreLabel: 'K-Pop / Pop Electrónico',
+    tonicPc: 4, // E
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 114,
+    progressionTag: 'vi7 - ii7 - V7sus4 - IMaj7',
+    teachingNote:
+      'Enseña el ciclo disco-K-Pop por cuartas (vi7 → ii7 → V7sus4 → IMaj7) y su explosiva modulación de +1 semitono en el coro final.',
+    harmonicSecret:
+      'Despliega un brillo disco irresistible moviéndose por cuartas desde C#m7 hasta EMaj7 pasando por la suspensión B7sus4: pulsa +1 en el Transportador durante el loop para recrear el famoso salto de tonalidad del último estribillo.',
+    searchKeywords: [
+      'bts',
+      'dynamite',
+      'k-pop',
+      'kpop',
+      'pop electronico',
+      'modulacion',
+      'disco',
+      'c#m7',
+    ],
+    chords: [
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+      { rootOffset: 2, quality: 'm7', roman: 'ii7' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+    ],
+  },
+  {
+    id: 'how-you-like-that',
+    title: 'How You Like That',
+    artist: 'BLACKPINK',
+    genre: 'kpop-electronico',
+    genreLabel: 'K-Pop / Pop Electrónico',
+    tonicPc: 11, // Bm
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 130,
+    progressionTag: 'i - bII (Frigio) - bVI - V7b9',
+    teachingNote:
+      'Enseña el contraste teatral del K-Pop moderno usando el acorde prestado frigio bII y el giro dramático bVI → V7b9.',
+    harmonicSecret:
+      'Combina actitud feroz y producción pop de precisión: abre con el golpe frigio de semitono (Bm → C) y dispara la caída hacia G y F#7b9 para maximizar el impacto del drop.',
+    searchKeywords: [
+      'blackpink',
+      'how you like that',
+      'k-pop',
+      'kpop',
+      'pop electronico',
+      'frigio',
+      'bm',
+      'f#7b9',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'i' },
+      { rootOffset: 1, quality: 'maj', roman: 'bII' },
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
+    ],
+  },
+  {
+    id: 'ditto-newjeans',
+    title: 'Ditto',
+    artist: 'NewJeans',
+    genre: 'kpop-electronico',
+    genreLabel: 'K-Pop / Pop Electrónico',
+    tonicPc: 9, // A
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 134,
+    progressionTag: 'ii9 - V13 - IMaj9 - vi9',
+    teachingNote:
+      'Enseña cómo el K-Pop contemporáneo adopta extensiones jazz/R&B (ii9 → V13 → IMaj9 → vi9) para sonar nostálgico y sofisticado.',
+    harmonicSecret:
+      'Viste una cadencia II–V–I–vi con novenas y trecenas aterciopeladas (Bm9 → E13 → AMaj9 → F#m9): sus voces superiores apenas se mueven, creando el aura etérea y retrofuturista insignia de NewJeans.',
+    searchKeywords: [
+      'newjeans',
+      'ditto',
+      'k-pop',
+      'kpop',
+      'pop electronico',
+      'ii-v-i',
+      'r&b',
+      'e13',
+    ],
+    chords: [
+      { rootOffset: 2, quality: 'm9', roman: 'ii9' },
+      { rootOffset: 7, quality: '13', roman: 'V13' },
+      { rootOffset: 0, quality: 'maj9', roman: 'IMaj9' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+    ],
+  },
+
+  // ======================== ELECTRÓNICA MELÓDICA / EDM (3) ========================
+  {
+    id: 'faded-alan-walker',
+    title: 'Faded',
+    artist: 'Alan Walker',
+    genre: 'electronica-edm',
+    genreLabel: 'Electrónica Melódica / EDM',
+    tonicPc: 6, // F#
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 90,
+    progressionTag: 'vi - IV - I - V',
+    teachingNote:
+      'Enseña la rueda emotiva más famosa del EDM melódico (vi – IV – I – V) y cómo equilibra melancolía menor con apertura triunfal.',
+    harmonicSecret:
+      'Es la plantilla dorada de la electrónica melódica: arranca en el relativo menor (D#m) para atrapar la nostalgia, eleva la luz con B y F#, y deja la energía en suspensión sobre C# antes de reiniciar el ciclo.',
+    searchKeywords: [
+      'alan walker',
+      'faded',
+      'edm',
+      'electronica melodica',
+      'vi-iv-i-v',
+      'd#m',
+      'f#',
+    ],
+    chords: [
+      { rootOffset: 9, quality: 'min', roman: 'vi' },
+      { rootOffset: 5, quality: 'maj', roman: 'IV' },
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 7, quality: 'maj', roman: 'V' },
+    ],
+  },
+  {
+    id: 'ignite-k391-alan-walker',
+    title: 'Ignite',
+    artist: 'K-391 y Alan Walker',
+    genre: 'electronica-edm',
+    genreLabel: 'Electrónica Melódica / EDM',
+    tonicPc: 9, // Am
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 128,
+    progressionTag: 'i7 - bVIMaj7 - bIII2 - bVIIsus4',
+    teachingNote:
+      'Enseña cómo enriquecer la rueda menor EDM con séptimas, novena añadida (bIII2) y suspensión (bVIIsus4) para drops con conducción fluida.',
+    harmonicSecret:
+      'Conecta los cuatro compases del drop mediante notas comunes en el registro agudo: Am7, FMaj7, C2 y Gsus4 mantienen un brillo continuo en los sintetizadores mientras el bajo impulsa la euforia melódica.',
+    searchKeywords: [
+      'k-391',
+      'alan walker',
+      'ignite',
+      'edm',
+      'electronica melodica',
+      'drop',
+      'am7',
+      'gsus4',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'm7', roman: 'i7' },
+      { rootOffset: 8, quality: 'maj7', roman: 'bVIMaj7' },
+      { rootOffset: 3, quality: 'add2', roman: 'bIII2' },
+      { rootOffset: 10, quality: 'sus4', roman: 'bVIIsus4' },
+    ],
+  },
+  {
+    id: 'wake-me-up-avicii',
+    title: 'Wake Me Up',
+    artist: 'Avicii',
+    genre: 'electronica-edm',
+    genreLabel: 'Electrónica Melódica / EDM',
+    tonicPc: 2, // D
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 124,
+    progressionTag: 'vi7 - IV2 - I - V/3',
+    teachingNote:
+      'Enseña la rueda vi – IV – I – V modernizada con IV2 y la inversión V/3 (A/C#) para enlazar el regreso al relativo menor por grado conjunto.',
+    harmonicSecret:
+      'Fusiona la calidez del folk acústico con la energía del progressive house: la inversión A/C# (V/3) en el cuarto compás crea una bajada melódica irresistible en el bajo (Do# → Si) que relanza el himno.',
+    searchKeywords: [
+      'avicii',
+      'wake me up',
+      'edm',
+      'electronica melodica',
+      'vi-iv-i-v',
+      'bm7',
+      'a/c#',
+    ],
+    chords: [
+      { rootOffset: 9, quality: 'm7', roman: 'vi7' },
+      { rootOffset: 5, quality: 'add2', roman: 'IV2' },
+      { rootOffset: 0, quality: 'maj', roman: 'I' },
+      { rootOffset: 7, quality: 'maj', bassOffset: 11, roman: 'V/3' },
+    ],
+  },
+
+  // ======================== AMBIENT / MÚSICA DE VIDEOJUEGOS (3) ========================
+  {
+    id: 'sweden-minecraft',
+    title: 'Sweden (Minecraft)',
+    artist: 'C418',
+    genre: 'ambient-videojuegos',
+    genreLabel: 'Ambient / Música de Videojuegos',
+    tonicPc: 9, // A
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 66,
+    progressionTag: 'IMaj7 - vi9 - IVMaj7#11 - V7sus4',
+    teachingNote:
+      'Enseña la armonía contemplativa de videojuegos mediante voicings abiertos, color lidio en el cuarto grado (IVMaj7#11) y suspensión sin prisa.',
+    harmonicSecret:
+      'Evoca la paz melancólica de Minecraft dejando respirar cada resonancia: el acorde lidio DMaj7#11 ilumina suavemente el centro de la frase y E7sus4 evita la urgencia del dominante clásico para mantener la calma.',
+    searchKeywords: [
+      'c418',
+      'minecraft',
+      'sweden',
+      'wet hands',
+      'ambient',
+      'videojuegos',
+      'lidio',
+      'dmaj7#11',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 9, quality: 'm9', roman: 'vi9' },
+      { rootOffset: 5, quality: 'maj7sharp11', roman: 'IVMaj7#11' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
+    ],
+  },
+  {
+    id: 'zeldas-lullaby',
+    title: "Zelda's Lullaby",
+    artist: 'Koji Kondo (The Legend of Zelda)',
+    genre: 'ambient-videojuegos',
+    genreLabel: 'Ambient / Música de Videojuegos',
+    tonicPc: 7, // G
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 88,
+    progressionTag: 'IVMaj7#11 - iii7 - ii9 - IMaj7',
+    teachingNote:
+      'Enseña la apertura en sonoridad lidia (IVMaj7#11) seguida de un descenso diatónico escalonado (iii7 → ii9 → IMaj7) de carácter mágico.',
+    harmonicSecret:
+      'Pinta el encanto atemporal de Hyrule comenzando en el brillo flotante de CMaj7#11 (con el Fa# suspendido en la parte superior) para descender suavemente por grados conjuntos hasta reposar en GMaj7.',
+    searchKeywords: [
+      'koji kondo',
+      'zelda',
+      'zeldas lullaby',
+      'ambient',
+      'videojuegos',
+      'lidio',
+      'cmaj7#11',
+    ],
+    chords: [
+      { rootOffset: 5, quality: 'maj7sharp11', roman: 'IVMaj7#11' },
+      { rootOffset: 4, quality: 'm7', roman: 'iii7' },
+      { rootOffset: 2, quality: 'm9', roman: 'ii9' },
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+    ],
+  },
+  {
+    id: 'to-zanarkand',
+    title: 'To Zanarkand',
+    artist: 'Nobuo Uematsu (Final Fantasy X)',
+    genre: 'ambient-videojuegos',
+    genreLabel: 'Ambient / Música de Videojuegos',
+    tonicPc: 4, // Em
+    keyMode: 'minor',
+    originalPreferFlats: false,
+    defaultBpm: 76,
+    progressionTag: 'i9 - bVIMaj7#11 - iv9 - V7sus4',
+    teachingNote:
+      'Enseña el lirismo contemplativo en modo menor combinando novenas abiertas (i9, iv9), color lidio sobre bVI (bVIMaj7#11) y suspensión V7sus4.',
+    harmonicSecret:
+      'Obra maestra del piano en videojuegos: envuelve Mi menor en novenas translúcidas (Em9, Am9), suspende el tiempo con el destello lidio de CMaj7#11 y deja la frase flotando en B7sus4 con emoción serena.',
+    searchKeywords: [
+      'nobuo uematsu',
+      'final fantasy',
+      'to zanarkand',
+      'ambient',
+      'videojuegos',
+      'lidio',
+      'em9',
+      'cmaj7#11',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'm9', roman: 'i9' },
+      { rootOffset: 8, quality: 'maj7sharp11', roman: 'bVIMaj7#11' },
+      { rootOffset: 5, quality: 'm9', roman: 'iv9' },
+      { rootOffset: 7, quality: '7sus4', roman: 'V7sus4' },
     ],
   },
 ];

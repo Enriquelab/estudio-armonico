@@ -191,18 +191,19 @@ export function StyleMixer({
 
   return (
     <div className="space-y-8">
-      {/* Selector de Estilos (13 géneros) */}
+      {/* Selector de Estilos */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
             Laboratorio de Estilos Musicales
           </h1>
           <span className="text-sm text-zinc-400">
-            Elige un género para escuchar su ritmo, su receta armónica y su escala ideal
+            {STYLE_PRESETS.length} géneros · Elige un estilo para escuchar su ritmo, receta armónica
+            y escala ideal
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {STYLE_PRESETS.map((style) => {
             const isSelected = style.id === selectedStyleId;
             return (
@@ -211,27 +212,25 @@ export function StyleMixer({
                 type="button"
                 onClick={() => handleSelectStyle(style.id)}
                 aria-pressed={isSelected}
-                className={`px-4 py-3.5 rounded-xl border text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[#E5A93B] cursor-pointer ${
+                className={`px-3.5 py-3 rounded-xl border text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[#E5A93B] cursor-pointer flex flex-col justify-between gap-1.5 ${
                   isSelected
                     ? 'bg-[#1D212E] border-[#E5A93B] text-white'
                     : 'bg-[#13151C] hover:bg-[#191C26] border-[#232734] text-zinc-200'
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-lg font-bold tracking-tight leading-snug">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm sm:text-[15px] font-bold tracking-tight leading-snug">
                     {style.name}
                   </span>
                   <span
-                    className={`text-xs font-mono tabular-nums shrink-0 ${
+                    className={`text-[11px] font-mono tabular-nums shrink-0 mt-0.5 ${
                       isSelected ? 'text-[#E5A93B]' : 'text-zinc-500'
                     }`}
                   >
                     {style.defaultBpm} PPM
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-1 line-clamp-1">
-                  {style.keyLabel}
-                </p>
+                <p className="text-xs text-zinc-400 line-clamp-1">{style.keyLabel}</p>
               </button>
             );
           })}

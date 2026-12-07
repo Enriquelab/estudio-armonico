@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Heart,
   Lightbulb,
   ListMusic,
   Play,
@@ -12,10 +13,13 @@ import {
 import {
   COMPOSER_PROFILES,
   ComposerCharacteristicScale,
+  ComposerChordStep,
   ComposerProfile,
-  resolveCharacteristicScale,
+  getComposerOriginalKeyId,
+  resolveTransposedCharacteristicScale,
+  transposeComposerChords,
 } from '../music/composers';
-import { BaseLetter, NOTE_COLORS } from '../music/theory';
+import { BaseLetter, NOTE_COLORS, ROOT_OPTIONS } from '../music/theory';
 import { GroovePatternId, rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
@@ -53,6 +57,10 @@ export function ComposersMode({
   onOpenNegativeHarmony,
 }: ComposersModeProps) {
   const [selectedComposerId, setSelectedComposerId] = useState<string>(COMPOSER_PROFILES[0].id);
+  const [selectedKeyId, setSelectedKeyId] = useState<string>(() =>
+    getComposerOriginalKeyId(COMPOSER_PROFILES[0])
+  );
+  const [useAlternateProg, setUseAlternateProg] = useState<boolean>(false);
   const [activeChordIndex, setActiveChordIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentBeat, setCurrentBeat] = useState<number>(0);
@@ -69,7 +77,41 @@ export function ComposersMode({
     );
   }, [selectedComposerId]);
 
-  const activeChord = selectedComposer.chords[activeChordIndex] ?? selectedComposer.chords[0];
+  const originalKeyId = useMemo(
+    () => getComposerOriginalKeyId(selectedComposer),
+    [selectedComposer]
+  );
+
+  const selectedKeyOption = useMemo(
+    () => ROOT_OPTIONS.find((r) => r.id === selectedKeyId) ?? ROOT_OPTIONS[0],
+    [selectedKeyId]
+  );
+
+  const isOriginalKey = selectedKeyId === originalKeyId;
+
+  const baseChords: ComposerChordStep[] = useMemo(() => {
+    if (useAlternateProg && selectedComposer.alternateProgression) {
+      return selectedComposer.alternateProgression.chords;
+    }
+    return selectedComposer.chords;
+  }, [selectedComposer, useAlternateProg]);
+
+  const transposedChords: ComposerChordStep[] = useMemo(
+    () => transposeComposerChords(baseChords, originalKeyId, selectedKeyId),
+    [baseChords, originalKeyId, selectedKeyId]
+  );
+
+  const activeProgressionSummary = useMemo(() => {
+    if (isOriginalKey) {
+      if (useAlternateProg && selectedComposer.alternateProgression) {
+        return selectedComposer.alternateProgression.progressionSummary;
+      }
+      return selectedComposer.progressionSummary;
+    }
+    return transposedChords.map((c) => c.symbol).join(' – ');
+  }, [isOriginalKey, useAlternateProg, selectedComposer, transposedChords]);
+
+  const activeChord = transposedChords[activeChordIndex] ?? transposedChords[0];
 
   const activeScaleDef: ComposerCharacteristicScale | null = useMemo(() => {
     if (!activeScaleId) return null;
@@ -80,8 +122,8 @@ export function ComposersMode({
 
   const activeScaleResolved = useMemo(() => {
     if (!activeScaleDef) return null;
-    return resolveCharacteristicScale(activeScaleDef);
-  }, [activeScaleDef]);
+    return resolveTransposedCharacteristicScale(activeScaleDef, originalKeyId, selectedKeyId);
+  }, [activeScaleDef, originalKeyId, selectedKeyId]);
 
   useEffect(() => {
     return () => {
@@ -96,12 +138,16 @@ export function ComposersMode({
     setScaleHighlightMidi(null);
   };
 
-  const buildLoopConfig = (composer: ComposerProfile, withStyleGroove: boolean) => {
+  const buildLoopConfig = (
+    composer: ComposerProfile,
+    chords: ComposerChordStep[],
+    withStyleGroove: boolean
+  ) => {
     const pattern: GroovePatternId =
       withStyleGroove && composer.groovePattern !== 'simple' ? composer.groovePattern : 'simple';
     return {
       groovePattern: pattern,
-      measures: composer.chords.map((step) => ({
+      measures: chords.map((step) => ({
         toneNames: step.notes.map((n) => n.toneName),
       })),
     };
@@ -116,11 +162,78 @@ export function ComposersMode({
     stopScalePlayback();
     setActiveScaleId(null);
     setSelectedComposerId(composer.id);
+    setSelectedKeyId(getComposerOriginalKeyId(composer));
+    setUseAlternateProg(false);
     setActiveChordIndex(0);
     const firstChord = composer.chords[0];
     if (firstChord) {
       void rhodesEngine.playChordBlock(
         firstChord.notes.map((n) => n.toneName),
+        1.55
+      );
+    }
+  };
+
+  const handleSelectKey = (nextKeyId: string) => {
+    stopScalePlayback();
+    setSelectedKeyId(nextKeyId);
+    const nextChords = transposeComposerChords(baseChords, originalKeyId, nextKeyId);
+
+    if (isPlaying) {
+      rhodesEngine.updateProgressionLoop(
+        buildLoopConfig(selectedComposer, nextChords, useStyleGroove)
+      );
+      return;
+    }
+
+    if (activeScaleDef) {
+      const resolved = resolveTransposedCharacteristicScale(
+        activeScaleDef,
+        originalKeyId,
+        nextKeyId
+      );
+      setIsPlayingScale(true);
+      void rhodesEngine.playScaleRun(
+        resolved.notes.map((n) => ({ midi: n.midi, toneName: n.toneName })),
+        (midi) => setScaleHighlightMidi(midi),
+        () => {
+          setIsPlayingScale(false);
+          setScaleHighlightMidi(null);
+        },
+        210
+      );
+      return;
+    }
+
+    const chord = nextChords[activeChordIndex] ?? nextChords[0];
+    if (chord) {
+      void rhodesEngine.playChordBlock(
+        chord.notes.map((n) => n.toneName),
+        1.55
+      );
+    }
+  };
+
+  const handleSwitchAlternateProgression = (nextAlternate: boolean) => {
+    if (nextAlternate === useAlternateProg) return;
+    stopScalePlayback();
+    setActiveScaleId(null);
+    setUseAlternateProg(nextAlternate);
+    setActiveChordIndex(0);
+
+    const nextBase =
+      nextAlternate && selectedComposer.alternateProgression
+        ? selectedComposer.alternateProgression.chords
+        : selectedComposer.chords;
+    const nextChords = transposeComposerChords(nextBase, originalKeyId, selectedKeyId);
+
+    if (isPlaying) {
+      rhodesEngine.updateProgressionLoop(
+        buildLoopConfig(selectedComposer, nextChords, useStyleGroove)
+      );
+    } else if (nextChords[0]) {
+      void rhodesEngine.playChordBlock(
+        nextChords[0].notes.map((n) => n.toneName),
         1.55
       );
     }
@@ -135,7 +248,7 @@ export function ComposersMode({
     stopScalePlayback();
     setActiveScaleId(null);
     setActiveChordIndex(index);
-    const chord = selectedComposer.chords[index];
+    const chord = transposedChords[index];
     if (chord) {
       void rhodesEngine.playChordBlock(
         chord.notes.map((n) => n.toneName),
@@ -160,7 +273,7 @@ export function ComposersMode({
     setCurrentBeat(0);
 
     await rhodesEngine.startProgressionLoop(
-      buildLoopConfig(selectedComposer, useStyleGroove),
+      buildLoopConfig(selectedComposer, transposedChords, useStyleGroove),
       masterBpm,
       {
         onStep: (barIndex, beatIndex) => {
@@ -174,7 +287,9 @@ export function ComposersMode({
   const handleToggleGrooveMode = (nextUseStyle: boolean) => {
     setUseStyleGroove(nextUseStyle);
     if (isPlaying) {
-      rhodesEngine.updateProgressionLoop(buildLoopConfig(selectedComposer, nextUseStyle));
+      rhodesEngine.updateProgressionLoop(
+        buildLoopConfig(selectedComposer, transposedChords, nextUseStyle)
+      );
     }
   };
 
@@ -186,7 +301,7 @@ export function ComposersMode({
     }
     stopScalePlayback();
     setActiveScaleId(scale.id);
-    const { notes } = resolveCharacteristicScale(scale);
+    const { notes } = resolveTransposedCharacteristicScale(scale, originalKeyId, selectedKeyId);
     setIsPlayingScale(true);
     void rhodesEngine.playScaleRun(
       notes.map((n) => ({ midi: n.midi, toneName: n.toneName })),
@@ -200,11 +315,11 @@ export function ComposersMode({
   };
 
   const chordGridClass =
-    selectedComposer.chords.length === 5 || selectedComposer.chords.length === 10
+    transposedChords.length === 5 || transposedChords.length === 10
       ? 'grid-cols-2 sm:grid-cols-5'
-      : selectedComposer.chords.length === 6
+      : transposedChords.length === 6
         ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
-        : selectedComposer.chords.length === 9
+        : transposedChords.length === 9
           ? 'grid-cols-2 sm:grid-cols-3'
           : 'grid-cols-2 sm:grid-cols-4';
 
@@ -216,26 +331,26 @@ export function ComposersMode({
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1D212C] pb-5">
         <div className="space-y-1.5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E5A93B]">
-            Análisis Armónico de 16 Maestros
+            Análisis Armónico de {COMPOSER_PROFILES.length} Maestros
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Compositores y su Lenguaje Armónico
           </h1>
-          <p className="text-sm text-zinc-400 max-w-2xl">
-            Explora el ADN armónico, un recurso práctico aplicable al teclado, las escalas
-            características y la progresión de cada maestro con voicings listos para sonar en el
-            piano Rhodes.
+          <p className="text-sm text-zinc-400 max-w-3xl">
+            Explora el ADN armónico, la intención emocional, un recurso práctico aplicable al
+            teclado, las escalas características y la progresión de cada compositor en las 12
+            tonalidades.
           </p>
         </div>
 
         <div className="text-xs text-zinc-400 font-mono shrink-0">
-          {COMPOSER_PROFILES.length} maestros · Toca cada acorde o escucha su escala característica
+          {COMPOSER_PROFILES.length} compositores · 12 tonalidades
         </div>
       </section>
 
-      {/* Selector de 16 Compositores (cuadrícula simétrica 4x4 en escritorio) */}
+      {/* Selector unificado de los 24 Compositores */}
       <section aria-label="Selector de compositores" className="space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {COMPOSER_PROFILES.map((composer, idx) => {
             const isSelected = composer.id === selectedComposer.id;
             const firstRoot = composer.chords[0]?.rootLetter ?? 'C';
@@ -300,8 +415,11 @@ export function ComposersMode({
               </span>
             </div>
             <p className="text-xs sm:text-sm text-zinc-400">
-              {selectedComposer.keyLabel} · Progresión:{' '}
-              <span className="font-mono text-zinc-200">{selectedComposer.progressionSummary}</span>
+              {isOriginalKey
+                ? selectedComposer.keyLabel
+                : `Transpuesto a ${selectedKeyOption.label} (${selectedKeyOption.spanish}) · Base: ${selectedComposer.keyLabel}`}{' '}
+              · Progresión:{' '}
+              <span className="font-mono text-zinc-200">{activeProgressionSummary}</span>
             </p>
           </div>
 
@@ -421,15 +539,128 @@ export function ComposersMode({
           </div>
         </div>
 
+        {/* Qué busca expresar emocionalmente */}
+        {selectedComposer.emotionalIntent && (
+          <div className="rounded-xl bg-[#0F1117] border border-[#222634] p-4 sm:p-5 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E5A93B]">
+              <Heart className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Qué busca expresar emocionalmente</span>
+            </div>
+            <p className="text-sm text-zinc-200 leading-relaxed">
+              {selectedComposer.emotionalIntent}
+            </p>
+          </div>
+        )}
+
+        {/* Selector de 12 Tonalidades */}
+        <div className="rounded-xl bg-[#0F1117] border border-[#222634] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                Tonalidad (12 tonos)
+              </span>
+              <span className="text-xs text-zinc-400">
+                Sonando en{' '}
+                <strong className="text-[#E5A93B]">
+                  {selectedKeyOption.label} ({selectedKeyOption.spanish})
+                </strong>
+              </span>
+            </div>
+
+            {!isOriginalKey && (
+              <button
+                type="button"
+                onClick={() => handleSelectKey(originalKeyId)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#171B26] border border-[#2C3346] text-xs font-medium text-zinc-300 hover:text-white hover:border-[#E5A93B] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 text-[#E5A93B]" aria-hidden="true" />
+                <span>Volver al tono original ({originalKeyId})</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
+            {ROOT_OPTIONS.map((root) => {
+              const isSelected = root.id === selectedKeyId;
+              const isOrig = root.id === originalKeyId;
+              return (
+                <button
+                  key={root.id}
+                  type="button"
+                  onClick={() => handleSelectKey(root.id)}
+                  aria-pressed={isSelected}
+                  className={`rounded-lg px-2 py-1.5 border text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                    isSelected
+                      ? 'bg-[#E5A93B] border-[#E5A93B] text-[#0B0C10]'
+                      : isOrig
+                        ? 'bg-[#171B26] border-[#4A536C] text-white hover:border-[#E5A93B]/70'
+                        : 'bg-[#13151C] border-[#232734] text-zinc-300 hover:border-[#4A536C] hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-center gap-1">
+                    <span
+                      className={`w-2 h-2 rounded-[2px] border shrink-0 ${NOTE_SWATCH_CLASS[root.baseLetter]} ${
+                        root.isAccidental ? NOTE_HATCH_CLASS[root.baseLetter] : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-bold leading-none">{root.label}</span>
+                  </div>
+                  <div
+                    className={`text-[10px] mt-0.5 leading-none ${
+                      isSelected ? 'text-[#0B0C10]/80 font-semibold' : 'text-zinc-400'
+                    }`}
+                  >
+                    {root.spanish}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Progresión Característica Tocable */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-white">Progresión Característica</h3>
               <span className="text-xs text-zinc-400">
-                (Haz clic en cualquier acorde para escucharlo en el Rhodes)
+                (Haz clic en cualquier acorde para escucharlo en el piano)
               </span>
             </div>
+
+            {selectedComposer.alternateProgression && (
+              <div
+                className="inline-flex rounded-lg bg-[#0E1016] border border-[#262B3A] p-0.5 text-xs"
+                role="group"
+                aria-label="Seleccionar ejemplo armónico del compositor"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchAlternateProgression(false)}
+                  aria-pressed={!useAlternateProg}
+                  className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    !useAlternateProg
+                      ? 'bg-[#E5A93B] text-[#0B0C10]'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {selectedComposer.primaryProgressionLabel ?? 'Ejemplo Principal'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchAlternateProgression(true)}
+                  aria-pressed={useAlternateProg}
+                  className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    useAlternateProg
+                      ? 'bg-[#E5A93B] text-[#0B0C10]'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {selectedComposer.alternateProgression.label}
+                </button>
+              </div>
+            )}
 
             {isPlaying && (
               <div
@@ -454,12 +685,12 @@ export function ComposersMode({
           </div>
 
           <div className={`grid ${chordGridClass} gap-3`}>
-            {selectedComposer.chords.map((step, index) => {
+            {transposedChords.map((step, index) => {
               const isActive = !activeScaleDef && index === activeChordIndex;
               const rootSpec = NOTE_COLORS[step.rootLetter];
               return (
                 <button
-                  key={`${selectedComposer.id}-${step.bar}-${step.symbol}`}
+                  key={`${selectedComposer.id}-${selectedKeyId}-${useAlternateProg ? 'alt' : 'main'}-${step.bar}-${step.symbol}`}
                   type="button"
                   onClick={() => handleChordClick(index)}
                   aria-pressed={isActive}
@@ -508,6 +739,11 @@ export function ComposersMode({
           <div className="flex flex-wrap items-center gap-2.5">
             {selectedComposer.characteristicScales.map((scale) => {
               const isSelectedScale = activeScaleId === scale.id;
+              const previewResolved = resolveTransposedCharacteristicScale(
+                scale,
+                originalKeyId,
+                selectedKeyId
+              );
               return (
                 <button
                   key={scale.id}
@@ -526,7 +762,10 @@ export function ComposersMode({
                     }`}
                     aria-hidden="true"
                   />
-                  <span>{scale.label}</span>
+                  <span>
+                    {scale.label}
+                    {!isOriginalKey ? ` · ${previewResolved.transposedRootLabel}` : ''}
+                  </span>
                 </button>
               );
             })}
@@ -580,9 +819,9 @@ export function ComposersMode({
         </div>
       </section>
 
-      {/* Teclado Rhodes de 3 Octavas Sincronizado */}
+      {/* Teclado de 3 Octavas Sincronizado */}
       <section
-        aria-label="Piano Rhodes sincronizado"
+        aria-label="Piano visual sincronizado"
         className="rounded-2xl bg-[#13151C] border border-[#232734] p-4 sm:p-6 space-y-4"
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -590,6 +829,7 @@ export function ComposersMode({
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="text-lg sm:text-xl font-bold text-white">
                 {activeScaleDef.label}
+                {!isOriginalKey ? ` (${activeScaleResolved.transposedRootLabel})` : ''}
               </span>
               <span className="text-xs font-semibold uppercase tracking-wider text-[#E5A93B]">
                 Escala Característica
@@ -652,11 +892,6 @@ export function ComposersMode({
 
         <ColorLegend />
       </section>
-
-      {/* Nota discreta al pie */}
-      <p className="text-center text-xs text-zinc-500 pt-1">
-        Ejemplos armónicos originales con fines exclusivamente educativos y de análisis musical.
-      </p>
     </div>
   );
 }

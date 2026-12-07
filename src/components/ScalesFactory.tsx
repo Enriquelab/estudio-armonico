@@ -7,6 +7,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Sliders,
   Sparkles,
   Square,
   Table2,
@@ -30,8 +31,9 @@ import { rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
 import { MasterHarmonizationTable } from './MasterHarmonizationTable';
+import { ScalesChromaticIntervalsTab } from './ScalesChromaticIntervalsTab';
 
-type ScalesSubTab = 'explorador' | 'tabla-maestra';
+type ScalesSubTab = 'explorador' | 'cromatica-intervalos' | 'tabla-maestra';
 
 export interface ScalePresetRequest {
   rootId: string;
@@ -323,7 +325,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
       {/* Navegación interna de Escalas y Modos */}
       <nav
         aria-label="Vistas de Escalas y Modos"
-        className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        className="grid grid-cols-1 md:grid-cols-3 gap-3"
       >
         <button
           type="button"
@@ -345,11 +347,40 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
             <Compass className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <div className="text-base font-bold leading-snug truncate">
-              Explorador de Escalas
+            <div className="text-base font-bold leading-snug">
+              Explorador de Escalas y Modos
             </div>
-            <div className="text-xs text-zinc-400 truncate mt-0.5">
-              Fórmula paso a paso, campo armónico y reto auditivo
+            <div className="text-xs text-zinc-400 leading-snug mt-0.5">
+              24 escalas y modos, campo armónico y reto auditivo
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSubTabChange('cromatica-intervalos')}
+          aria-pressed={activeSubTab === 'cromatica-intervalos'}
+          className={`flex items-center gap-3.5 px-4 py-3.5 rounded-xl border text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93B] cursor-pointer ${
+            activeSubTab === 'cromatica-intervalos'
+              ? 'bg-[#1A1F2C] border-[#E5A93B] text-white'
+              : 'bg-[#13151C] hover:bg-[#191D28] border-[#232734] text-zinc-300'
+          }`}
+        >
+          <span
+            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+              activeSubTab === 'cromatica-intervalos'
+                ? 'bg-[#E5A93B] text-[#0B0C10]'
+                : 'bg-[#1B1F2B] text-zinc-400'
+            }`}
+          >
+            <Sliders className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-base font-bold leading-snug">
+              Cromática, Intervalos y Escala Momentánea
+            </div>
+            <div className="text-xs text-zinc-400 leading-snug mt-0.5">
+              12 semitonos, enarmonía, puntos críticos e inversión
             </div>
           </div>
         </button>
@@ -374,11 +405,11 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
             <Table2 className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <div className="text-base font-bold leading-snug truncate">
+            <div className="text-base font-bold leading-snug">
               Tabla Maestra de Armonización
             </div>
-            <div className="text-xs text-zinc-400 truncate mt-0.5">
-              Fundamentales, Modos Griegos, Jazz Avanzado y Pentatónicas/Simétricas
+            <div className="text-xs text-zinc-400 leading-snug mt-0.5">
+              Modos Griegos, Jazz Avanzado y Pentatónicas/Simétricas
             </div>
           </div>
         </button>
@@ -386,6 +417,8 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
 
       {activeSubTab === 'tabla-maestra' ? (
         <MasterHarmonizationTable rootId={rootId} onRootChange={setRootId} />
+      ) : activeSubTab === 'cromatica-intervalos' ? (
+        <ScalesChromaticIntervalsTab rootId={rootId} onRootChange={setRootId} />
       ) : (
         <>
           {/* Escenario Principal: Escala, Paso a Paso y Piano */}
@@ -541,7 +574,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                     <div>
                       <div className="text-base font-bold leading-snug">{opt.name}</div>
                       {isAnswered && (
-                        <div className="text-xs text-zinc-300/80 mt-1 line-clamp-1">
+                        <div className="text-xs text-zinc-300/80 mt-1 leading-snug">
                           {opt.moodTitle}
                         </div>
                       )}
@@ -761,7 +794,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-1">
-                      <span className="text-sm font-bold leading-snug whitespace-nowrap truncate">
+                      <span className="text-sm font-bold leading-snug">
                         {level.label}
                       </span>
                       <span
@@ -773,7 +806,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                       </span>
                     </div>
                     <div
-                      className={`text-[11px] font-mono mt-1 tabular-nums truncate ${
+                      className={`text-[11px] font-mono mt-1 tabular-nums leading-snug ${
                         isSelected ? 'text-[#0B0C10]/85 font-medium' : 'text-zinc-400'
                       }`}
                     >
@@ -1045,7 +1078,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                               : 'bg-[#13151C] hover:bg-[#1B1F2A] border-[#242836] text-zinc-200'
                           }`}
                         >
-                          <span className="text-sm sm:text-base font-semibold truncate">
+                          <span className="text-sm sm:text-base font-semibold leading-snug">
                             {scale.shortName}
                           </span>
                           <span

@@ -1,4 +1,11 @@
-import { BaseLetter, buildVoicedNote, VoicedNote } from './theory';
+import {
+  BaseLetter,
+  buildVoicedNote,
+  KEYBOARD_END_MIDI,
+  KEYBOARD_START_MIDI,
+  ROOT_OPTIONS,
+  VoicedNote,
+} from './theory';
 import { GroovePatternId } from '../audio/rhodesEngine';
 import { computeScale } from './scales';
 
@@ -22,18 +29,28 @@ export interface ComposerCharacteristicScale {
   customFormula?: string;
 }
 
+export interface ComposerAlternateProgression {
+  label: string;
+  progressionSummary: string;
+  chords: ComposerChordStep[];
+}
+
 export interface ComposerProfile {
   id: string;
   name: string;
   shortName: string;
   styleLabel: string;
   keyLabel: string;
+  originalKeyId?: string;
   defaultBpm: number;
   groovePattern: GroovePatternId;
   grooveLabel: string;
+  emotionalIntent?: string;
   harmonicDna: string[];
   applicableTrick: string;
   progressionSummary: string;
+  primaryProgressionLabel?: string;
+  alternateProgression?: ComposerAlternateProgression;
   characteristicScales: ComposerCharacteristicScale[];
   chords: ComposerChordStep[];
 }
@@ -95,6 +112,236 @@ export function resolveCharacteristicScale(scale: ComposerCharacteristicScale): 
   return {
     notes: computed.notes,
     formula: computed.definition.degrees.slice(0, -1).join(' - '),
+  };
+}
+
+const SPANISH_ROOT_TO_KEY_ID: Record<string, string> = {
+  do: 'C',
+  'do#': 'C#',
+  reb: 'C#',
+  re: 'D',
+  're#': 'Eb',
+  mib: 'Eb',
+  mi: 'E',
+  fa: 'F',
+  'fa#': 'F#',
+  solb: 'F#',
+  sol: 'G',
+  'sol#': 'Ab',
+  lab: 'Ab',
+  la: 'A',
+  'la#': 'Bb',
+  sib: 'Bb',
+  si: 'B',
+};
+
+const NOTE_NAME_TO_PC: Record<string, number> = {
+  C: 0,
+  'C#': 1,
+  Db: 1,
+  D: 2,
+  'D#': 3,
+  Eb: 3,
+  E: 4,
+  Fb: 4,
+  'E#': 5,
+  F: 5,
+  'F#': 6,
+  Gb: 6,
+  G: 7,
+  'G#': 8,
+  Ab: 8,
+  A: 9,
+  'A#': 10,
+  Bb: 10,
+  B: 11,
+  Cb: 11,
+  'B#': 0,
+};
+
+const SHARP_ROOT_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_ROOT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+export function getComposerOriginalKeyId(composer: ComposerProfile): string {
+  if (composer.originalKeyId) {
+    return composer.originalKeyId;
+  }
+  const match = composer.keyLabel.trim().match(/^(Do|Re|Mi|Fa|Sol|La|Si)([#b])?/i);
+  if (match) {
+    const normalized = `${match[1].toLowerCase()}${match[2] ?? ''}`;
+    if (SPANISH_ROOT_TO_KEY_ID[normalized]) {
+      return SPANISH_ROOT_TO_KEY_ID[normalized];
+    }
+  }
+  return 'C';
+}
+
+function getShortestSemitoneDelta(fromKeyId: string, toKeyId: string): number {
+  const fromOpt = ROOT_OPTIONS.find((r) => r.id === fromKeyId) ?? ROOT_OPTIONS[0];
+  const toOpt = ROOT_OPTIONS.find((r) => r.id === toKeyId) ?? ROOT_OPTIONS[0];
+  let delta = (toOpt.pitchClass - fromOpt.pitchClass + 12) % 12;
+  if (delta > 6) {
+    delta -= 12;
+  }
+  return delta;
+}
+
+function transposePitchName(noteToken: string, delta: number, preferFlats: boolean): string {
+  const pc = NOTE_NAME_TO_PC[noteToken];
+  if (pc === undefined) return noteToken;
+  const nextPc = ((pc + delta) % 12 + 12) % 12;
+  return preferFlats ? FLAT_ROOT_NAMES[nextPc] : SHARP_ROOT_NAMES[nextPc];
+}
+
+function transposeChordSymbol(symbol: string, delta: number, preferFlats: boolean): {
+  symbol: string;
+  rootLetter: BaseLetter;
+} {
+  const [mainPart, bassPart] = symbol.split('/');
+  const mainMatch = mainPart.trim().match(/^([A-G][#b]?)(.*)$/);
+  if (!mainMatch) {
+    return { symbol, rootLetter: 'C' };
+  }
+
+  const nextRootName = transposePitchName(mainMatch[1], delta, preferFlats);
+  const suffix = mainMatch[2] ?? '';
+  let nextSymbol = `${nextRootName}${suffix}`;
+  let displayLetter = nextRootName[0] as BaseLetter;
+
+  if (bassPart) {
+    const bassMatch = bassPart.trim().match(/^([A-G][#b]?)(.*)$/);
+    if (bassMatch) {
+      const nextBass = transposePitchName(bassMatch[1], delta, preferFlats);
+      nextSymbol = `${nextSymbol}/${nextBass}${bassMatch[2] ?? ''}`;
+      displayLetter = nextBass[0] as BaseLetter;
+    }
+  }
+
+  return { symbol: nextSymbol, rootLetter: displayLetter };
+}
+
+function fitMidisToKeyboard(midis: number[]): number[] {
+  let shifted = [...midis];
+  const maxVal = Math.max(...shifted);
+  const minVal = Math.min(...shifted);
+
+  if (maxVal > KEYBOARD_END_MIDI && minVal - 12 >= KEYBOARD_START_MIDI) {
+    shifted = shifted.map((m) => m - 12);
+  } else if (minVal < KEYBOARD_START_MIDI && maxVal + 12 <= KEYBOARD_END_MIDI) {
+    shifted = shifted.map((m) => m + 12);
+  }
+
+  return shifted.map((m) => {
+    let clamped = m;
+    while (clamped < KEYBOARD_START_MIDI) clamped += 12;
+    while (clamped > KEYBOARD_END_MIDI) clamped -= 12;
+    return clamped;
+  });
+}
+
+export function transposeComposerChords(
+  chords: ComposerChordStep[],
+  fromKeyId: string,
+  toKeyId: string
+): ComposerChordStep[] {
+  if (fromKeyId === toKeyId) {
+    return chords;
+  }
+
+  const delta = getShortestSemitoneDelta(fromKeyId, toKeyId);
+  const targetRoot = ROOT_OPTIONS.find((r) => r.id === toKeyId) ?? ROOT_OPTIONS[0];
+  const isFlatKey = targetRoot.preferFlats;
+  const isNeutralKey = targetRoot.id === 'C';
+
+  return chords.map((step) => {
+    const romanHasFlat = /^b[IViv]/.test(step.roman.trim());
+    const origHasFlat = step.symbol.includes('b');
+    const symbolPreferFlats = isFlatKey || (isNeutralKey && (romanHasFlat || origHasFlat || step.symbol.includes('7') || step.symbol.includes('m')));
+    const transposedSymbol = transposeChordSymbol(step.symbol, delta, symbolPreferFlats);
+    const rawMidis = step.notes.map((n) => n.midi + delta);
+    const fittedMidis = fitMidisToKeyboard(rawMidis);
+
+    const chordRootToken = transposedSymbol.symbol.split('/')[0].match(/^([A-G][#b]?)/)?.[1] ?? 'C';
+    const chordUsesFlats = chordRootToken.includes('#')
+      ? false
+      : chordRootToken.includes('b')
+        ? true
+        : symbolPreferFlats;
+
+    const transposedNotes = step.notes.map((note, idx) => {
+      const midi = fittedMidis[idx];
+      const pc = ((midi % 12) + 12) % 12;
+      // Preserve explicit chromatic alterations (#9, #11, b9, b5, b13) when chord root is natural,
+      // otherwise stay strictly coherent with sharp/flat chord root so D#m9/G#7 never mix # and b.
+      let noteUseFlats = chordUsesFlats;
+      if (!chordRootToken.includes('#') && !chordRootToken.includes('b')) {
+        if (note.degree.includes('#')) {
+          noteUseFlats = false;
+        } else if (note.degree.includes('b') && note.degree !== 'bb7') {
+          noteUseFlats = true;
+        }
+      }
+      const forcedName = noteUseFlats ? FLAT_ROOT_NAMES[pc] : SHARP_ROOT_NAMES[pc];
+      return buildVoicedNote(midi, note.degree, noteUseFlats, forcedName);
+    });
+
+    const hasSlash = step.symbol.includes('/');
+    const nextRootLetter: BaseLetter = hasSlash
+      ? transposedSymbol.rootLetter
+      : ((transposedSymbol.symbol[0] as BaseLetter) ?? step.rootLetter);
+
+    return {
+      ...step,
+      symbol: transposedSymbol.symbol,
+      rootLetter: nextRootLetter,
+      notes: transposedNotes,
+    };
+  });
+}
+
+export function resolveTransposedCharacteristicScale(
+  scale: ComposerCharacteristicScale,
+  fromKeyId: string,
+  toKeyId: string
+): {
+  notes: VoicedNote[];
+  formula: string;
+  transposedRootLabel: string;
+} {
+  if (fromKeyId === toKeyId) {
+    const resolved = resolveCharacteristicScale(scale);
+    const origRoot = ROOT_OPTIONS.find((r) => r.id === scale.rootId);
+    return {
+      ...resolved,
+      transposedRootLabel: origRoot ? `${origRoot.label} (${origRoot.spanish})` : scale.rootId,
+    };
+  }
+
+  const delta = getShortestSemitoneDelta(fromKeyId, toKeyId);
+  const targetRoot = ROOT_OPTIONS.find((r) => r.id === toKeyId) ?? ROOT_OPTIONS[0];
+
+  if (scale.customNotes) {
+    const fittedMidis = fitMidisToKeyboard(scale.customNotes.map((n) => n.midi + delta));
+    const notes = scale.customNotes.map((n, idx) =>
+      buildVoicedNote(fittedMidis[idx], n.degree, targetRoot.preferFlats)
+    );
+    const first = notes[0];
+    return {
+      notes,
+      formula: scale.customFormula ?? notes.map((n) => n.degree).join(' - '),
+      transposedRootLabel: first ? `${first.displayName} (${first.spanishName})` : targetRoot.label,
+    };
+  }
+
+  const origScaleRoot = ROOT_OPTIONS.find((r) => r.id === scale.rootId) ?? ROOT_OPTIONS[0];
+  const nextPc = ((origScaleRoot.pitchClass + delta) % 12 + 12) % 12;
+  const nextScaleRoot = ROOT_OPTIONS.find((r) => r.pitchClass === nextPc) ?? ROOT_OPTIONS[0];
+  const computed = computeScale(nextScaleRoot.id, scale.scaleId);
+
+  return {
+    notes: computed.notes,
+    formula: computed.definition.degrees.slice(0, -1).join(' - '),
+    transposedRootLabel: `${nextScaleRoot.label} (${nextScaleRoot.spanish})`,
   };
 }
 
@@ -1394,6 +1641,769 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
         { midi: 59, degree: '7', displayName: 'B' },
         { midi: 62, degree: '9', displayName: 'D' },
         { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  // 17. Joe Hisaishi
+  {
+    id: 'joe-hisaishi',
+    name: 'Joe Hisaishi',
+    shortName: 'Joe Hisaishi',
+    styleLabel: 'Cine y Animación · Studio Ghibli',
+    keyLabel: 'Do Mayor · Nostalgia Orquestal',
+    originalKeyId: 'C',
+    defaultBpm: 86,
+    groovePattern: 'anime-fantasy',
+    grooveLabel: 'Piano Orquestal',
+    emotionalIntent:
+      'Busca despertar nostalgia luminosa, inocencia y la sensación de volar sobre paisajes mágicos. Al iniciar sobre el IVmaj7 y encadenar acordes con 7ª mayor, 9ª y 13ª, las frases flotan con ternura en lugar de cerrarse con dureza.',
+    harmonicDna: [
+      'Uso magistral de la progresión japonesa "Royal Road" (IVmaj7 – V – iiim7 – vim7) con conducciones de voz cristalinas.',
+      'Acordes abiertos con 9ª añadida (add9) y Maj9 que evocan el impresionismo de Debussy y Ravel.',
+      'Dominantes con 13ª (V13) y pedales líricos que convierten cadencias sencillas en temas cinematográficos inolvidables.',
+    ],
+    applicableTrick:
+      'Empieza tu progresión en el IV grado con séptima mayor (Fmaj7 en Do) y resuelve hacia Em7 – Am7 en vez de ir directo al I: conseguirás esa sensación melancólica y soñadora típica de las películas de Studio Ghibli.',
+    progressionSummary: 'Fmaj7 – G – Em7 – Am7 – Dm9 – G13 – Cmaj9 – C(add9)',
+    characteristicScales: [
+      {
+        id: 'hisaishi-mayor-c',
+        label: 'Do Mayor (Jónico)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Base luminosa y cantable para melodías amplias con saltos expresivos de sexta y octava.',
+      },
+      {
+        id: 'hisaishi-penta-c',
+        label: 'Pentatónica Mayor de Do',
+        rootId: 'C',
+        scaleId: 'pentatonica-mayor',
+        contextTip: 'Aporta el lirismo diáfano y oriental característico de sus motivos principales al piano.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Fmaj7', 'IVmaj7', 'F', 'Apertura nostálgica y soñadora', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(2, 'G', 'V', 'G', 'Impulso luminoso ascendente', '1 - 3 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(3, 'Em7', 'iiim7', 'E', 'Puente delicado de transición', '1 - b3 - 5 - b7', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 67, degree: 'b3', displayName: 'G' },
+      ]),
+      buildStep(4, 'Am7', 'vim7', 'A', 'Aterrizaje emotivo y cálido', '1 - b3 - 5 - b7', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(5, 'Dm9', 'iim9', 'D', 'Subdominante cinematográfico con 9ª', '1 - b3 - 5 - b7 - 9', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 64, degree: '9', displayName: 'E' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(6, 'G13', 'V13', 'G', 'Dominante orquestal cálido con 13ª', '1 - 3 - b7 - 13', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+        { midi: 71, degree: '3', displayName: 'B' },
+        { midi: 76, degree: '13', displayName: 'E' },
+      ]),
+      buildStep(7, 'Cmaj9', 'Imaj9', 'C', 'Resolución en tónica radiante', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(8, 'C(add9)', 'Iadd9', 'C', 'Cierre íntimo y suspendido', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  // 18. Hiroyuki Sawano
+  {
+    id: 'hiroyuki-sawano',
+    name: 'Hiroyuki Sawano',
+    shortName: 'Hiroyuki Sawano',
+    styleLabel: 'Bandas Sonoras Épicas · Anime',
+    keyLabel: 'Do menor · Clímax Épico e Intercambio Modal',
+    originalKeyId: 'C',
+    defaultBpm: 134,
+    groovePattern: 'anime-epic',
+    grooveLabel: 'Pulso Épico Anime',
+    emotionalIntent:
+      'Busca detonar adrenalina, sacrificio heroico y escala monumental en el clímax de la historia. Encadenar acordes prestados de gravedad épica (bVI, bVII, bII) contra un V7 feroz dispara la tensión al máximo antes de estallar de nuevo en la tónica menor.',
+    harmonicDna: [
+      'Ciclos menores heroicos (i – bVI – bVII – i) reforzados con ostinatos rítmicos en corcheas.',
+      'Uso dramático del acorde Napolitano (bII, Reb mayor en Do menor) justo antes del dominante V7.',
+      'Contrastes súbitos entre acordes potentes en registro grave y melodías agudas cargadas de épica.',
+    ],
+    applicableTrick:
+      'Antes de tocar el acorde dominante V7 en una tonalidad menor, inserta el acorde mayor medio tono arriba de la tónica (Db antes de G7 en Do menor): el choque cromático genera un clímax de anime al instante.',
+    progressionSummary: 'Cm – Ab – Bb – Cm – Ab – Eb – Db – G7',
+    characteristicScales: [
+      {
+        id: 'sawano-eolico-c',
+        label: 'Do Menor Natural (Eólico)',
+        rootId: 'C',
+        scaleId: 'menor-natural',
+        contextTip: 'Escala central para construir los riffs épicos sobre Cm – Ab – Bb – Eb.',
+      },
+      {
+        id: 'sawano-armonica-c',
+        label: 'Do Menor Armónica',
+        rootId: 'C',
+        scaleId: 'menor-armonica',
+        contextTip: 'Aporta el drama intenso y la sensible (Si natural) al llegar al dominante G7.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Cm', 'i', 'C', 'Tónica menor decidida', '1 - b3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 63, degree: 'b3', displayName: 'Eb' },
+      ]),
+      buildStep(2, 'Ab', 'bVI', 'A', 'Descenso heroico majestuoso', '1 - 3 - 5', [
+        { midi: 56, degree: '1', displayName: 'Ab' },
+        { midi: 60, degree: '3', displayName: 'C' },
+        { midi: 63, degree: '5', displayName: 'Eb' },
+        { midi: 68, degree: '1', displayName: 'Ab' },
+      ]),
+      buildStep(3, 'Bb', 'bVII', 'B', 'Empuje rítmico ascendente', '1 - 3 - 5', [
+        { midi: 58, degree: '1', displayName: 'Bb' },
+        { midi: 62, degree: '3', displayName: 'D' },
+        { midi: 65, degree: '5', displayName: 'F' },
+        { midi: 70, degree: '1', displayName: 'Bb' },
+      ]),
+      buildStep(4, 'Cm', 'i', 'C', 'Afirmación de la tónica', '1 - b3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 63, degree: 'b3', displayName: 'Eb' },
+      ]),
+      buildStep(5, 'Ab', 'bVI', 'A', 'Apertura sinfónica en clímax', '1 - 3 - 5', [
+        { midi: 56, degree: '1', displayName: 'Ab' },
+        { midi: 60, degree: '3', displayName: 'C' },
+        { midi: 63, degree: '5', displayName: 'Eb' },
+        { midi: 68, degree: '1', displayName: 'Ab' },
+      ]),
+      buildStep(6, 'Eb', 'bIII', 'E', 'Destello de luz heroica (relativo mayor)', '1 - 3 - 5', [
+        { midi: 51, degree: '1', displayName: 'Eb' },
+        { midi: 58, degree: '5', displayName: 'Bb' },
+        { midi: 63, degree: '1', displayName: 'Eb' },
+        { midi: 67, degree: '3', displayName: 'G' },
+      ]),
+      buildStep(7, 'Db', 'bII', 'D', 'Acorde Napolitano de choque dramático', '1 - 3 - 5', [
+        { midi: 49, degree: '1', displayName: 'Db' },
+        { midi: 56, degree: '5', displayName: 'Ab' },
+        { midi: 61, degree: '1', displayName: 'Db' },
+        { midi: 65, degree: '3', displayName: 'F' },
+      ]),
+      buildStep(8, 'G7', 'V7', 'G', 'Tensión máxima hacia el reinicio', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+    ],
+  },
+  // 19. C418 (Daniel Rosenfeld)
+  {
+    id: 'c418',
+    name: 'C418 (Daniel Rosenfeld)',
+    shortName: 'C418',
+    styleLabel: 'Ambient y Minimalismo · Minecraft',
+    keyLabel: 'Do Mayor · Minimalismo Contemplativo',
+    originalKeyId: 'C',
+    defaultBpm: 72,
+    groovePattern: 'ambient',
+    grooveLabel: 'Piano Minimalista',
+    emotionalIntent:
+      'Busca transmitir calma solitaria, asombro silencioso y nostalgia serena ante un paisaje infinito. Al evitar dominantes tensos y dejar respirar acordes Maj7, add9 y sus4 con mucho espacio, logra una paz íntima que parece suspender el tiempo.',
+    harmonicDna: [
+      'Armonía diatónica depurada que prioriza séptimas mayores (Maj7) y novenas (add9) sobre la tensión funcional.',
+      'Influencia directa de Erik Satie y Brian Eno: silencios expresivos y voicings abiertos sin prisa.',
+      'Suspensiones suaves (sus4) y regresos plagales (IVmaj7) en lugar de cadencias V7 agresivas.',
+    ],
+    applicableTrick:
+      'Toca una progresión lenta alternando Cmaj7, Am7 y Fmaj7 dejando sonar las notas con el pedal, y sustituye el V7 por un Gsus4 sin resolverlo de golpe: conseguirás la atmósfera contemplativa de Minecraft al instante.',
+    progressionSummary: 'Cmaj7 – Am7 – Fmaj7 – C(add9) – Dm7 – Gsus4 – Cmaj9 – Fmaj7',
+    characteristicScales: [
+      {
+        id: 'c418-lidio-c',
+        label: 'Do Lidio (color etéreo)',
+        rootId: 'C',
+        scaleId: 'lidio',
+        contextTip: 'La #4 añade una bruma flotante ideal para melodías ambientales minimalistas.',
+      },
+      {
+        id: 'c418-penta-c',
+        label: 'Pentatónica Mayor de Do',
+        rootId: 'C',
+        scaleId: 'pentatonica-mayor',
+        contextTip: 'Permite crear motivos sencillos de pocas notas llenos de calma y espacio.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Cmaj7', 'Imaj7', 'C', 'Tónica cálida y serena', '1 - 3 - 5 - 7', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'Am7', 'vim7', 'A', 'Sombra suave e introspectiva', '1 - b3 - 5 - b7', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(3, 'Fmaj7', 'IVmaj7', 'F', 'Horizonte abierto y nostálgico', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(4, 'C(add9)', 'Iadd9', 'C', 'Respiro luminoso con 9ª añadida', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(5, 'Dm7', 'iim7', 'D', 'Movimiento delicado y tibio', '1 - b3 - 5 - b7', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(6, 'Gsus4', 'Vsus4', 'G', 'Suspensión sin tensión agresiva', '1 - 4 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '4', displayName: 'C' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(7, 'Cmaj9', 'Imaj9', 'C', 'Tónica expandida y brillante', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(8, 'Fmaj7', 'IVmaj7', 'F', 'Final abierto que invita a volver', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+    ],
+  },
+  // 20. Lena Raine
+  {
+    id: 'lena-raine',
+    name: 'Lena Raine',
+    shortName: 'Lena Raine',
+    styleLabel: 'Electrónica y Orquestal · Videojuegos',
+    keyLabel: 'Do Mayor / La menor · Aventura Emotiva',
+    originalKeyId: 'C',
+    defaultBpm: 112,
+    groovePattern: 'kpop',
+    grooveLabel: 'Pulso Synth-Orquestal',
+    emotionalIntent:
+      'Busca capturar vulnerabilidad emocional entrelazada con impulso vital y determinación. Mezcla el brillo de sintetizadores cristalinos con acordes add9, Maj7 y un giro prestado (bVI) que ilumina la melancolía con esperanza.',
+    harmonicDna: [
+      'Diálogo constante entre la introspección del relativo menor (Am add9) y la luz expansiva del mayor (C add9).',
+      'Intercambio modal sorpresivo hacia el bVI (Ab mayor) para abrir un color mágico antes de volver al pulso central.',
+      'Texturas rítmicas pulsantes inspiradas en el chiptune moderno y el piano minimalista.',
+    ],
+    applicableTrick:
+      'Cuando lleves una progresión emocional en Do mayor / La menor, inserta un Ab mayor (bVI prestado) seguido de Gsus4 antes de regresar a Am(add9): ese giro cinematográfico refleja el sello de Celeste y Minecraft.',
+    progressionSummary: 'Am(add9) – Fmaj7 – G – C(add9) – Dm9 – Fmaj7 – Ab – Gsus4',
+    characteristicScales: [
+      {
+        id: 'lena-eolico-a',
+        label: 'La Menor Natural (Eólico)',
+        rootId: 'A',
+        scaleId: 'menor-natural',
+        contextTip: 'Base expresiva para arpegios cristalinos sobre el centro menor emotivo.',
+      },
+      {
+        id: 'lena-mayor-c',
+        label: 'Do Mayor (Jónico)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Ilumina los pasajes de superación y esperanza en el clímax de la pieza.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Am(add9)', 'viadd9', 'A', 'Inicio íntimo y vulnerable con 9ª', '1 - b3 - 5 - 9', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(2, 'Fmaj7', 'IVmaj7', 'F', 'Expansión melódica cálida', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(3, 'G', 'V', 'G', 'Impulso rítmico hacia la luz', '1 - 3 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(4, 'C(add9)', 'Iadd9', 'C', 'Claridad y esperanza luminosa', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(5, 'Dm9', 'iim9', 'D', 'Tensión emotiva llena de color', '1 - b3 - 5 - b7 - 9', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 64, degree: '9', displayName: 'E' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(6, 'Fmaj7', 'IVmaj7', 'F', 'Preparación del giro mágico', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(7, 'Ab', 'bVI', 'A', 'Intercambio modal cinematográfico', '1 - 3 - 5', [
+        { midi: 56, degree: '1', displayName: 'Ab' },
+        { midi: 60, degree: '3', displayName: 'C' },
+        { midi: 63, degree: '5', displayName: 'Eb' },
+        { midi: 68, degree: '1', displayName: 'Ab' },
+      ]),
+      buildStep(8, 'Gsus4', 'Vsus4', 'G', 'Suspensión expectante al reinicio', '1 - 4 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '4', displayName: 'C' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+    ],
+  },
+  // 21. Juan Gabriel
+  {
+    id: 'juan-gabriel',
+    name: 'Juan Gabriel',
+    shortName: 'Juan Gabriel',
+    styleLabel: 'Canción Popular y Balada Mexicana',
+    keyLabel: 'Do Mayor · Balada Mexicana Apasionada',
+    originalKeyId: 'C',
+    defaultBpm: 84,
+    groovePattern: 'mexican-ballad',
+    grooveLabel: 'Balada Mexicana',
+    emotionalIntent:
+      'Busca expresar entrega sentimental a pecho abierto, nostalgia festiva y desahogo melodramático. Sus giros transparentes con dominante secundario (V7/vi) elevan la voz hacia clímax emotivos que conectan de inmediato con el corazón.',
+    harmonicDna: [
+      'Círculos armónicos clásicos y directos (I – vi – iim7 – V7) diseñados para que brille la melodía cantada.',
+      'Uso apasionado del dominante secundario E7 (V7/vi) para dar dramatismo antes de caer en el relativo menor (Am).',
+      'Cadencias amplias y claras que permiten arreglos tanto de balada romántica como de mariachi sinfónico.',
+    ],
+    applicableTrick:
+      'Cuando repitas un círculo clásico (C – Am – Dm7 – G7), en la segunda vuelta cambia el paso hacia Am metiendo E7 (V7/vi) justo antes: sentirás de inmediato el dramatismo romántico de la balada mexicana.',
+    progressionSummary: 'C – Am – Dm7 – G7 – C – E7 – Am – G7',
+    characteristicScales: [
+      {
+        id: 'juangabriel-mayor-c',
+        label: 'Do Mayor (Jónico)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Escala natural para frases líricas, amplias y llenas de sentimiento.',
+      },
+      {
+        id: 'juangabriel-armonica-a',
+        label: 'La Menor Armónica (giro E7 → Am)',
+        rootId: 'A',
+        scaleId: 'menor-armonica',
+        contextTip: 'Incluye el Sol# exacto para cantar o improvisar sobre el dominante secundario E7.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'C', 'I', 'C', 'Tónica cálida y cantable', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'Am', 'vi', 'A', 'Suspiro romántico en relativo menor', '1 - b3 - 5', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 69, degree: '1', displayName: 'A' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(3, 'Dm7', 'iim7', 'D', 'Subdominante emotivo de puente', '1 - b3 - 5 - b7', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(4, 'G7', 'V7', 'G', 'Dominante clásico lleno de empuje', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+      buildStep(5, 'C', 'I', 'C', 'Resolución luminosa del coro', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(6, 'E7', 'V7/vi', 'E', 'Dominante secundario de clímax pasional', '1 - 3 - 5 - b7', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 68, degree: '3', displayName: 'G#' },
+      ]),
+      buildStep(7, 'Am', 'vi', 'A', 'Desahogo sentimental en La menor', '1 - b3 - 5', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 69, degree: '1', displayName: 'A' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(8, 'G7', 'V7', 'G', 'Cadencia abierta hacia el estribillo', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+    ],
+  },
+  // 22. Francisco Gabilondo Soler "Cri-Crí"
+  {
+    id: 'cri-cri',
+    name: 'Francisco Gabilondo Soler "Cri-Crí"',
+    shortName: 'Cri-Crí',
+    styleLabel: 'Música Narrativa e Infantil Clásica',
+    keyLabel: 'Do Mayor · Cuento Musical y Foxtrot Clásico',
+    originalKeyId: 'C',
+    defaultBpm: 114,
+    groovePattern: 'foxtrot',
+    grooveLabel: 'Foxtrot Narrativo',
+    emotionalIntent:
+      'Busca narrar historias entrañables con humor, elegancia de salón y ternura nostálgica. En el estilo de "La Patita" usa cadencias claras y saltarinas (I – V7 – IV – I) para retratar el andar alegre, mientras que en el estilo de "El Ropero" introduce el giro IV → iv menor para evocar recuerdos antiguos con dulzura.',
+    harmonicDna: [
+      'Claridad tonal impecable inspirada en el foxtrot, el vals de salón y el music-hall de la época de oro.',
+      'Bajo alternado (tónica–quinta) que da carácter juguetón y teatral a cada personaje del relato.',
+      'Intercambio modal refinado (IV mayor → iv menor, F → Fm en Do) para teñir de nostalgia los pasajes tiernos como en "El Ropero".',
+    ],
+    applicableTrick:
+      'En una canción narrativa en Do mayor, alterna bajo en Do y Sol para dar paso saltarín (estilo "La Patita"), y cuando quieras un momento de ternura y recuerdos, pasa de F mayor a Fm menor antes de volver a C (estilo "El Ropero").',
+    progressionSummary: 'C – G7 – G7 – C – F – C – G7 – C',
+    primaryProgressionLabel: 'Estilo "La Patita" (Foxtrot juguetón)',
+    alternateProgression: {
+      label: 'Estilo "El Ropero" (Giro nostálgico IV → iv)',
+      progressionSummary: 'C – Em – F – Fm – C – Am – Dm7 – G7',
+      chords: [
+        buildStep(1, 'C', 'I', 'C', 'Apertura cálida de cuento familiar', '1 - 3 - 5', [
+          { midi: 48, degree: '1', displayName: 'C' },
+          { midi: 55, degree: '5', displayName: 'G' },
+          { midi: 60, degree: '1', displayName: 'C' },
+          { midi: 64, degree: '3', displayName: 'E' },
+        ]),
+        buildStep(2, 'Em', 'iii', 'E', 'Puente lírico de nostalgia suave', '1 - b3 - 5', [
+          { midi: 52, degree: '1', displayName: 'E' },
+          { midi: 59, degree: '5', displayName: 'B' },
+          { midi: 64, degree: '1', displayName: 'E' },
+          { midi: 67, degree: 'b3', displayName: 'G' },
+        ]),
+        buildStep(3, 'F', 'IV', 'F', 'Subdominante luminoso de recuerdo', '1 - 3 - 5', [
+          { midi: 53, degree: '1', displayName: 'F' },
+          { midi: 60, degree: '5', displayName: 'C' },
+          { midi: 65, degree: '1', displayName: 'F' },
+          { midi: 69, degree: '3', displayName: 'A' },
+        ]),
+        buildStep(4, 'Fm', 'iv', 'F', 'Giro menor nostálgico (La → Lab)', '1 - b3 - 5', [
+          { midi: 53, degree: '1', displayName: 'F' },
+          { midi: 60, degree: '5', displayName: 'C' },
+          { midi: 65, degree: '1', displayName: 'F' },
+          { midi: 68, degree: 'b3', displayName: 'Ab' },
+        ]),
+        buildStep(5, 'C', 'I', 'C', 'Regreso tierno a la tónica', '1 - 3 - 5', [
+          { midi: 48, degree: '1', displayName: 'C' },
+          { midi: 55, degree: '5', displayName: 'G' },
+          { midi: 60, degree: '1', displayName: 'C' },
+          { midi: 64, degree: '3', displayName: 'E' },
+        ]),
+        buildStep(6, 'Am', 'vi', 'A', 'Relativo menor evocador', '1 - b3 - 5', [
+          { midi: 57, degree: '1', displayName: 'A' },
+          { midi: 64, degree: '5', displayName: 'E' },
+          { midi: 69, degree: '1', displayName: 'A' },
+          { midi: 72, degree: 'b3', displayName: 'C' },
+        ]),
+        buildStep(7, 'Dm7', 'iim7', 'D', 'Preparación elegante de salón', '1 - b3 - 5 - b7', [
+          { midi: 50, degree: '1', displayName: 'D' },
+          { midi: 57, degree: '5', displayName: 'A' },
+          { midi: 60, degree: 'b7', displayName: 'C' },
+          { midi: 65, degree: 'b3', displayName: 'F' },
+        ]),
+        buildStep(8, 'G7', 'V7', 'G', 'Dominante conclusivo clásico', '1 - 3 - 5 - b7', [
+          { midi: 55, degree: '1', displayName: 'G' },
+          { midi: 59, degree: '3', displayName: 'B' },
+          { midi: 62, degree: '5', displayName: 'D' },
+          { midi: 65, degree: 'b7', displayName: 'F' },
+        ]),
+      ],
+    },
+    characteristicScales: [
+      {
+        id: 'cricri-mayor-c',
+        label: 'Do Mayor (Jónico)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Escala alegre, clara y teatral ideal para melodías narrativas memorables.',
+      },
+      {
+        id: 'cricri-penta-c',
+        label: 'Pentatónica Mayor de Do',
+        rootId: 'C',
+        scaleId: 'pentatonica-mayor',
+        contextTip: 'Perfecta para construir motivos infantiles juguetones y fáciles de recordar.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'C', 'I', 'C', 'Tónica alegre de inicio del cuento', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'G7', 'V7', 'G', 'Pregunta juguetona en dominante', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+      buildStep(3, 'G7', 'V7', 'G', 'Suspenso cómico antes de responder', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+      buildStep(4, 'C', 'I', 'C', 'Respuesta rítmica en tónica', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(5, 'F', 'IV', 'F', 'Subdominante brillante de contraste', '1 - 3 - 5', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 65, degree: '1', displayName: 'F' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(6, 'C', 'I', 'C', 'Retorno ligero al centro tonal', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(7, 'G7', 'V7', 'G', 'Impulso cadencial de foxtrot', '1 - 3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+      ]),
+      buildStep(8, 'C', 'I', 'C', 'Remate redondo y sonriente', '1 - 3 - 5', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  // 23. Pdogg & Slow Rabbit
+  {
+    id: 'pdogg-slow-rabbit',
+    name: 'Pdogg & Slow Rabbit',
+    shortName: 'Pdogg & Slow Rabbit',
+    styleLabel: 'Pop Contemporáneo y K-Pop · BTS',
+    keyLabel: 'Do Mayor · Pop Sofisticado y K-Pop',
+    originalKeyId: 'C',
+    defaultBpm: 116,
+    groovePattern: 'kpop',
+    grooveLabel: 'Groove K-Pop',
+    emotionalIntent:
+      'Busca fusionar euforia juvenil, sensibilidad moderna y brillo de estadio. Arrancar en el IVmaj7 con bajos en inversión (V/3) y suspensiones (Gsus4) construye estribillos expansivos que alternan intimidad R&B y energía pop.',
+    harmonicDna: [
+      'Progresiones pop contemporáneas sofisticadas que evitan tríadas rígidas usando Maj7, m7, add9 y sus4.',
+      'Uso del encadenamiento IVmaj7 – V – iiim7 – vim7 con groove síncopado influenciado por el R&B y el synth-pop.',
+      'Acordes con bajo invertido (G/B) para suavizar la línea del bajo y mantener el impulso melódico sin cortes.',
+    ],
+    applicableTrick:
+      'Al final de tu estribillo en Do mayor, coloca G/B justo después de C(add9) para regresar con suavidad a Fmaj7 o Am7: ese descenso melódico del bajo le da un acabado profesional de producción K-Pop.',
+    progressionSummary: 'Fmaj7 – G – Em7 – Am7 – Dm7 – Gsus4 – C(add9) – G/B',
+    characteristicScales: [
+      {
+        id: 'pdogg-mayor-c',
+        label: 'Do Mayor (Jónico)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Escala brillante para hooks vocales, sintetizadores lead y coros contagiosos.',
+      },
+      {
+        id: 'pdogg-penta-a',
+        label: 'Pentatónica Menor de La',
+        rootId: 'A',
+        scaleId: 'pentatonica-menor',
+        contextTip: 'Aporta el toque R&B moderno para frases melódicas y adornos vocales.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Fmaj7', 'IVmaj7', 'F', 'Entrada expansiva de estribillo', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(2, 'G', 'V', 'G', 'Elevación brillante con pulso pop', '1 - 3 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(3, 'Em7', 'iiim7', 'E', 'Color R&B suave y elegante', '1 - b3 - 5 - b7', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 67, degree: 'b3', displayName: 'G' },
+      ]),
+      buildStep(4, 'Am7', 'vim7', 'A', 'Descanso emotivo en el relativo menor', '1 - b3 - 5 - b7', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(5, 'Dm7', 'iim7', 'D', 'Subdominante cálido de pre-clímax', '1 - b3 - 5 - b7', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(6, 'Gsus4', 'Vsus4', 'G', 'Tensión suspendida moderna', '1 - 4 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '4', displayName: 'C' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(7, 'C(add9)', 'Iadd9', 'C', 'Resolución luminosa y fresca', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(8, 'G/B', 'V/3', 'B', 'Bajo invertido de enlace fluido', '3 (bajo) - 5 - 1', [
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+        { midi: 74, degree: '5', displayName: 'D' },
+      ]),
+    ],
+  },
+  // 24. Alan Walker & K-391
+  {
+    id: 'alan-walker-k391',
+    name: 'Alan Walker & K-391',
+    shortName: 'Alan Walker & K-391',
+    styleLabel: 'Electrónica Melódica y Progressive House',
+    keyLabel: 'La menor · Himno Electrónico Melódico',
+    originalKeyId: 'A',
+    defaultBpm: 98,
+    groovePattern: 'edm',
+    grooveLabel: 'Pulso EDM Melódico',
+    emotionalIntent:
+      'Busca evocar melancolía futurista y euforia colectiva en pistas nocturnas. El ciclo hipnótico i – bVI – bIII – bVII enriquecido con notas add9 y sus4 crea un colchón emocional listo para sintetizadores lead y drops inolvidables.',
+    harmonicDna: [
+      'Ciclo menor himno del EDM europeo (i – bVI – bIII – bVII) con melodías muy cantables y nostálgicas.',
+      'Agregado sistemático de la 9ª (add9) sobre tríadas para obtener brillo espacial y amplitud en el piano.',
+      'Uso de Gsus4 al final del ciclo para generar expectativa aérea justo antes de volver a golpear la tónica menor.',
+    ],
+    applicableTrick:
+      'Toca Am – F – C – G pero añade la 9ª a los tres primeros acordes (Si en Am, Sol en F, Re en C): ese simple brillo melódico transforma una secuencia pop básica en un himno electrónico estilo Alan Walker.',
+    progressionSummary: 'Am(add9) – F(add9) – C(add9) – G – Am(add9) – Fmaj7 – C(add9) – Gsus4',
+    characteristicScales: [
+      {
+        id: 'walker-eolico-a',
+        label: 'La Menor Natural (Eólico)',
+        rootId: 'A',
+        scaleId: 'menor-natural',
+        contextTip: 'Escala esencial para crear leads melancólicos y arpegios de sintetizador.',
+      },
+      {
+        id: 'walker-penta-a',
+        label: 'Pentatónica Menor de La',
+        rootId: 'A',
+        scaleId: 'pentatonica-menor',
+        contextTip: 'Ideal para hooks electrónicos memorables que funcionen sobre todo el ciclo.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Am(add9)', 'iadd9', 'A', 'Tónica menor espacial con 9ª', '1 - b3 - 5 - 9', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(2, 'F(add9)', 'bVIadd9', 'F', 'Elevación cálida y nostálgica', '1 - 3 - 5 - 9', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 67, degree: '9', displayName: 'G' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(3, 'C(add9)', 'bIIIadd9', 'C', 'Claridad himno de progressive house', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(4, 'G', 'bVII', 'G', 'Impulso rítmico hacia el drop', '1 - 3 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(5, 'Am(add9)', 'iadd9', 'A', 'Regreso hipnótico a la tónica', '1 - b3 - 5 - 9', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(6, 'Fmaj7', 'bVImaj7', 'F', 'Colchón soñador con 7ª mayor', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(7, 'C(add9)', 'bIIIadd9', 'C', 'Brillo máximo del sintetizador', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(8, 'Gsus4', 'bVIIsus4', 'G', 'Suspensión aérea previa al reinicio', '1 - 4 - 5', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '4', displayName: 'C' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
       ]),
     ],
   },

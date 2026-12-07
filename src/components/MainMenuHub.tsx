@@ -1,12 +1,17 @@
 import {
+  Activity,
   ArrowRight,
   Award,
+  Blocks,
   BookOpen,
   Compass,
   Disc3,
   FlipHorizontal2,
+  GitMerge,
+  Layers,
   ListMusic,
   Music2,
+  Waypoints,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
@@ -14,10 +19,15 @@ export type StudioModuleId =
   | 'explorer'
   | 'styles'
   | 'scales'
+  | 'foundations'
   | 'circle'
   | 'songbook'
   | 'composers'
-  | 'negative';
+  | 'negative'
+  | 'tonal-lab'
+  | 'blues-rhythm'
+  | 'cadences-lab'
+  | 'voice-leading-polychords';
 
 export interface StudioModuleCard {
   id: StudioModuleId;
@@ -36,15 +46,23 @@ export const STUDIO_MODULES: StudioModuleCard[] = [
   {
     id: 'styles',
     title: 'Estilos',
-    description: 'Progresiones características por género (Jazz, Pop, Blues, Bolero y más).',
+    description:
+      '23 géneros musicales (Jazz, Funk, Góspel, Worship, Anime, Cine, Rock Industrial, Reguetón, K-Pop, EDM, Ambient y más).',
     icon: Disc3,
   },
   {
     id: 'scales',
     title: 'Escalas y Modos',
     description:
-      'Tabla Maestra de Armonización, Modos Griegos, Jazz Avanzado, Pentatónicas y Simétricas.',
+      'Escala Cromática (12 semitonos), enarmonía, intervalos (puntos críticos e inversión), escala momentánea, modos y Tabla Maestra.',
     icon: ListMusic,
+  },
+  {
+    id: 'foundations',
+    title: 'Fundamentos',
+    description:
+      'Construcción por terceras y cuartas, extensiones y notas a evitar, inversiones (/Bajo), color vs. soporte, 6/m6, sus2/sus4 y clichés.',
+    icon: Blocks,
   },
   {
     id: 'circle',
@@ -61,14 +79,44 @@ export const STUDIO_MODULES: StudioModuleCard[] = [
   {
     id: 'composers',
     title: 'Compositores',
-    description: 'Análisis armónico interactivo de 16 maestros de la música.',
+    description:
+      'Análisis armónico de 24 maestros (clásicos, jazz, cine, anime, videojuegos, pop y canción mexicana) en 12 tonos.',
     icon: Award,
   },
   {
     id: 'negative',
     title: 'Armonía Negativa',
-    description: 'Eje espejo, conversor positivo/negativo y práctica paso a paso.',
+    description:
+      'Eje de simetría (3.5 st), 6 parejas espejo, polaridad V7 vs. ivm6/iiø7, re-armonización de canciones completas (Original, Híbrida y 100% Negativa) y 2 retos auditivos en 12 tonos.',
     icon: FlipHorizontal2,
+  },
+  {
+    id: 'tonal-lab',
+    title: 'Funciones, Tritono y Bitonalidad',
+    description:
+      'Áreas tonales (principal, relativo, auxiliar y super-acorde), intercambio modal, dominantes secundarios/SubV7, tritono y bitonalidad en 12 tonos.',
+    icon: Layers,
+  },
+  {
+    id: 'blues-rhythm',
+    title: 'Ritmo Armónico y Blues',
+    description:
+      'Pesos métricos, síncopa armónica, acordes estacionarios y Laboratorio del Blues de 12 compases (Mayor, Menor, Jazz, Blue Notes y I7(#9)) en 12 tonos.',
+    icon: Activity,
+  },
+  {
+    id: 'cadences-lab',
+    title: 'Cadencias y Resolución',
+    description:
+      'Puntuación armónica profunda: Cadencia Auténtica, Plagal, Media y Rota/Engañosa (V7 → vi-7 y V7 → bVImaj7) con análisis nota a nota y ejercicio auditivo en 12 tonos.',
+    icon: GitMerge,
+  },
+  {
+    id: 'voice-leading-polychords',
+    title: 'Voice Leading y Poliacordes',
+    description:
+      'Conducción de voces vs. bloque, disminuidos y semidisminuidos de paso, poliacordes (Upper Structures) y ejercicios auditivos interactivos en 12 tonos.',
+    icon: Waypoints,
   },
 ];
 
@@ -93,7 +141,7 @@ export function MainMenuHub({ onSelectModule }: MainMenuHubProps) {
         </p>
       </section>
 
-      {/* Cuadrícula de 7 Módulos (3 col PC, 2 tablet, 1 celular) */}
+      {/* Cuadrícula de Módulos (3 col PC, 2 tablet, 1 celular) */}
       <section aria-label="Módulos del estudio">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {STUDIO_MODULES.map((mod) => {

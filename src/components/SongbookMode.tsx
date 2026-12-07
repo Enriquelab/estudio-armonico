@@ -14,6 +14,7 @@ import {
   getTransposerKeyOptions,
   normalizeSearchText,
   SONG_GENRE_FILTERS,
+  SONG_GENRE_GROOVE_MAP,
   SONGBOOK_SONGS,
   SongEntry,
   SongGenreFilter,
@@ -131,7 +132,7 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
   const currentMeasure = transposed.measures[safeBarIndex] ?? transposed.measures[0];
 
   const activeGroovePattern: GroovePatternId =
-    playbackStyle === 'simple' ? 'simple' : selectedSong.genre;
+    playbackStyle === 'simple' ? 'simple' : SONG_GENRE_GROOVE_MAP[selectedSong.genre];
 
   // Clean up audio loop when leaving Mode 5
   useEffect(() => {
@@ -167,7 +168,8 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
     onMasterBpmChange(song.defaultBpm);
 
     const nextView = computeTransposedSong(song, 0);
-    const nextPattern: GroovePatternId = playbackStyle === 'simple' ? 'simple' : song.genre;
+    const nextPattern: GroovePatternId =
+      playbackStyle === 'simple' ? 'simple' : SONG_GENRE_GROOVE_MAP[song.genre];
 
     if (isPlaying) {
       if (!isSameSong && song.chords.length !== selectedSong.chords.length) {
@@ -297,7 +299,8 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
             Cancionero Armónico · Éxitos Mundiales
           </h1>
           <span className="text-sm text-zinc-400 tabular-nums">
-            {filteredSongs.length} de {SONGBOOK_SONGS.length} canciones · 10 géneros musicales
+            {filteredSongs.length} de {SONGBOOK_SONGS.length} canciones ·{' '}
+            {SONG_GENRE_FILTERS.length - 1} géneros musicales
           </span>
         </div>
 
@@ -411,13 +414,13 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
                         {origKey}
                       </span>
                     </div>
-                    <div className="text-xs sm:text-sm text-zinc-400 mt-0.5 truncate">
+                    <div className="text-xs sm:text-sm text-zinc-400 mt-0.5 leading-snug">
                       {song.artist}
                     </div>
-                    <div className="text-xs text-zinc-500 mt-1 flex items-center gap-1.5 truncate">
+                    <div className="text-xs text-zinc-500 mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
                       <span className="text-zinc-400">{song.genreLabel}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono truncate">{song.progressionTag}</span>
+                      <span className="font-mono break-words">{song.progressionTag}</span>
                     </div>
                   </button>
                 );
@@ -570,7 +573,7 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
                   type="button"
                   onClick={() => setPlaybackStyle('groove')}
                   aria-pressed={playbackStyle === 'groove'}
-                  className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors text-center leading-tight cursor-pointer ${
                     playbackStyle === 'groove'
                       ? 'bg-[#1E2332] text-[#E5A93B] font-semibold'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -650,7 +653,7 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
                     <div className="text-[11px] font-mono tabular-nums text-zinc-500">
                       Compás {measure.bar}
                     </div>
-                    <div className="text-2xl sm:text-[26px] font-bold text-white tracking-tight leading-none truncate">
+                    <div className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug break-words">
                       {measure.symbol}
                     </div>
                     <div

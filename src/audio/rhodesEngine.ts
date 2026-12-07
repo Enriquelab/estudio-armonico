@@ -18,12 +18,36 @@ export type GroovePatternId = StylePreset['groovePattern'] | 'simple';
 export type InstrumentTimbre = 'rhodes' | 'acoustic';
 export type ProgressionAccompanimentMode = 'chords-only' | 'click' | 'drums';
 
+export type AuthorDrumGrooveId =
+  | 'adventure-68'
+  | 'industrial-rock'
+  | 'ballad'
+  | 'mexican-ballad'
+  | 'cricri-march'
+  | 'cricri-waltz'
+  | 'worship'
+  | 'reggaeton'
+  | 'kpop-bts'
+  | 'edm-walker'
+  | 'anime-epic'
+  | 'ghibli-lyric'
+  | 'minecraft-ambient'
+  | 'minecraft-adventure'
+  | 'pop-basic'
+  | 'jazz-smooth';
+
 export interface LoopMeasureNotes {
   toneNames: string[];
 }
 
 export interface LoopPlaybackConfig {
   groovePattern: GroovePatternId;
+  measures: LoopMeasureNotes[];
+}
+
+export interface AuthorLoopConfig {
+  drumGroove: AuthorDrumGrooveId;
+  stepsPerBar: 4 | 6 | 8;
   measures: LoopMeasureNotes[];
 }
 
@@ -48,6 +72,8 @@ class RhodesAudioEngine {
   private activeLoopBpm = 98;
   private activeLoopTimeSig: MetronomeTimeSignatureId = '4/4';
   private isConfigSubscribed = false;
+  private activeAuthorConfig: AuthorLoopConfig | null = null;
+  private authorLoopWithDrums = true;
 
   private async ensureInitialized(): Promise<void> {
     const rawContext = await ensureSharedAudioRunning();
@@ -408,6 +434,8 @@ class RhodesAudioEngine {
         const toneNames = measure.toneNames;
         if (toneNames.length === 0) return;
 
+        const isFourFour = meterSpec.id === '4/4';
+
         // 1) Explicit Rhythm Bus triggers (completely separated from pianoBus)
         if (this.accompanimentMode !== 'chords-only') {
           const subdivision = metronomeEngine.getSubdivision();
@@ -418,17 +446,54 @@ class RhodesAudioEngine {
               metronomeEngine.triggerClickAt(time, plan.clickLevel);
             }
           } else if (this.accompanimentMode === 'drums') {
-            if (plan.hasKick) {
-              metronomeEngine.triggerKickAt(time);
-            }
-            if (plan.hasSnare) {
-              metronomeEngine.triggerSnareAt(time);
-            }
-            if (plan.hasHiHat) {
-              metronomeEngine.triggerClosedHiHatAt(
-                time,
-                plan.isDownbeat || plan.isSubgroupStart
-              );
+            const pattern = this.activeLoopConfig.groovePattern;
+            if (isFourFour && pattern === 'reggaeton') {
+              // Authentic Reguetón Dembow: kick on 1,2,3,4; syncopated snare on "a" of 1, "&" of 2, "a" of 3, "&" of 4
+              const sixteenthSec = 15 / Math.max(40, this.activeLoopBpm);
+              if (eighthInBar === 0 || eighthInBar === 2 || eighthInBar === 4 || eighthInBar === 6) {
+                metronomeEngine.triggerKickAt(time);
+              }
+              if (eighthInBar === 1 || eighthInBar === 5) {
+                metronomeEngine.triggerSnareAt(time + sixteenthSec);
+              }
+              if (eighthInBar === 3 || eighthInBar === 7) {
+                metronomeEngine.triggerSnareAt(time);
+              }
+              metronomeEngine.triggerClosedHiHatAt(time, eighthInBar % 2 === 0);
+            } else if (isFourFour && (pattern === 'edm' || pattern === 'kpop')) {
+              if (eighthInBar === 0 || eighthInBar === 2 || eighthInBar === 4 || eighthInBar === 6) {
+                metronomeEngine.triggerKickAt(time);
+              }
+              if (eighthInBar === 2 || eighthInBar === 6) {
+                metronomeEngine.triggerSnareAt(time);
+              }
+              metronomeEngine.triggerClosedHiHatAt(time, eighthInBar % 2 === 1);
+            } else if (isFourFour && (pattern === 'industrial-rock' || pattern === 'anime-epic')) {
+              if (
+                eighthInBar === 0 ||
+                eighthInBar === 3 ||
+                eighthInBar === 4 ||
+                eighthInBar === 6
+              ) {
+                metronomeEngine.triggerKickAt(time);
+              }
+              if (eighthInBar === 2 || eighthInBar === 6) {
+                metronomeEngine.triggerSnareAt(time);
+              }
+              metronomeEngine.triggerClosedHiHatAt(time, eighthInBar % 2 === 0);
+            } else {
+              if (plan.hasKick) {
+                metronomeEngine.triggerKickAt(time);
+              }
+              if (plan.hasSnare) {
+                metronomeEngine.triggerSnareAt(time);
+              }
+              if (plan.hasHiHat) {
+                metronomeEngine.triggerClosedHiHatAt(
+                  time,
+                  plan.isDownbeat || plan.isSubgroupStart
+                );
+              }
             }
           }
         }
@@ -442,7 +507,6 @@ class RhodesAudioEngine {
 
         // 3) Piano chord playback on pianoBus (Beat 1 always sounds; 4/4 grooves keep rhythmic comping)
         const pattern = this.activeLoopConfig.groovePattern;
-        const isFourFour = meterSpec.id === '4/4';
 
         if (!isFourFour || pattern === 'simple') {
           if (eighthInBar === 0) {
@@ -622,6 +686,144 @@ class RhodesAudioEngine {
             this.triggerInstrument(bass, '4n', time, 0.66);
             this.triggerInstrument(chordUpper, '4n', time + 0.014, 0.54);
           }
+        } else if (pattern === 'anime-epic') {
+          const bass = toneNames[0];
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.008, i === 0 ? 0.86 : 0.74);
+            });
+          } else if (eighthInBar === 2 || eighthInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          } else if (eighthInBar === 3) {
+            this.triggerInstrument(bass, '8n', time, 0.82);
+          } else if (eighthInBar === 4) {
+            this.triggerInstrument(toneNames, '4n', time, 0.78);
+          } else if (eighthInBar === 7) {
+            this.triggerInstrument(bass, '16n', time, 0.76);
+          }
+        } else if (pattern === 'anime-fantasy') {
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '1m', time + i * 0.032, i === 0 ? 0.78 : 0.62);
+            });
+          } else if (eighthInBar === 3 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 1], '4n', time, 0.54);
+          } else if (eighthInBar === 5 && upperSafe.length >= 2) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 2], '4n', time, 0.48);
+          } else if (eighthInBar === 7 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[0], '8n', time, 0.44);
+          }
+        } else if (pattern === 'cinema-adventure') {
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0 || eighthInBar === 4) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.008, i === 0 ? 0.84 : 0.7);
+            });
+          } else if (eighthInBar === 2 || eighthInBar === 3 || eighthInBar === 6 || eighthInBar === 7) {
+            this.triggerInstrument(upperSafe, '16n', time, 0.58);
+          }
+        } else if (pattern === 'industrial-rock') {
+          const bass = toneNames[0];
+          if (eighthInBar === 0 || eighthInBar === 4) {
+            this.triggerInstrument(toneNames, '8n.', time, 0.86);
+          } else if (eighthInBar === 2 || eighthInBar === 6) {
+            this.triggerInstrument(toneNames, '8n', time, 0.74);
+          } else if (eighthInBar === 3) {
+            this.triggerInstrument(bass, '16n', time, 0.82);
+          }
+        } else if (pattern === 'power-ballad') {
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n.', time + i * 0.028, i === 0 ? 0.82 : 0.66);
+            });
+          } else if (eighthInBar === 4) {
+            this.triggerInstrument(upperSafe, '2n', time, 0.58);
+          } else if (eighthInBar === 6 && upperSafe.length >= 2) {
+            this.triggerInstrument(upperSafe.slice(-2), '4n', time, 0.5);
+          }
+        } else if (pattern === 'mexican-ballad') {
+          const bass = toneNames[0];
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n', time + i * 0.022, i === 0 ? 0.8 : 0.66);
+            });
+          } else if (eighthInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n.', time, 0.54);
+          } else if (eighthInBar === 4) {
+            this.triggerInstrument(bass, '4n', time, 0.74);
+          } else if (eighthInBar === 6) {
+            this.triggerInstrument(upperSafe, '4n', time, 0.6);
+          }
+        } else if (pattern === 'foxtrot') {
+          const bass = toneNames[0];
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0 || eighthInBar === 4) {
+            this.triggerInstrument(bass, '8n.', time, 0.84);
+          } else if (eighthInBar === 2 || eighthInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.7);
+          } else if (eighthInBar === 7 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 1], '16n', time, 0.54);
+          }
+        } else if (pattern === 'reggaeton') {
+          const bass = toneNames[0];
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          const sixteenthSec = 15 / Math.max(40, this.activeLoopBpm);
+          if (eighthInBar === 0) {
+            this.triggerInstrument(toneNames, '8n', time, 0.82);
+          } else if (eighthInBar === 1 || eighthInBar === 5) {
+            this.triggerInstrument(upperSafe, '16n', time + sixteenthSec, 0.64);
+          } else if (eighthInBar === 3 || eighthInBar === 7) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          } else if (eighthInBar === 4) {
+            this.triggerInstrument(bass, '8n.', time, 0.8);
+          }
+        } else if (pattern === 'kpop') {
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.01, i === 0 ? 0.82 : 0.68);
+            });
+          } else if (eighthInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          } else if (eighthInBar === 5) {
+            this.triggerInstrument(toneNames, '8n', time, 0.72);
+          } else if (eighthInBar === 7) {
+            this.triggerInstrument(upperSafe, '16n', time, 0.58);
+          }
+        } else if (pattern === 'edm') {
+          const upper = toneNames.slice(1);
+          const upperSafe = upper.length ? upper : toneNames;
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n', time + i * 0.014, i === 0 ? 0.82 : 0.68);
+            });
+          } else if (eighthInBar === 2 || eighthInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.58);
+          } else if (eighthInBar === 4) {
+            this.triggerInstrument(toneNames, '4n.', time, 0.74);
+          } else if (eighthInBar === 7 && toneNames.length >= 2) {
+            this.triggerInstrument(toneNames[toneNames.length - 1], '8n', time, 0.52);
+          }
+        } else if (pattern === 'ambient') {
+          if (eighthInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '1m', time + i * 0.042, i === 0 ? 0.72 : 0.56);
+            });
+          } else if (eighthInBar === 5 && toneNames.length >= 3) {
+            this.triggerInstrument(toneNames[toneNames.length - 1], '2n', time, 0.42);
+          }
         }
       },
       steps,
@@ -650,6 +852,440 @@ class RhodesAudioEngine {
     this.activeLoopConfig = config;
   }
 
+  public setAuthorLoopWithDrums(enabled: boolean): void {
+    this.authorLoopWithDrums = enabled;
+    if (this.loopSequence && this.activeAuthorConfig && enabled && metronomeEngine.getIsRunning()) {
+      metronomeEngine.stop();
+    }
+  }
+
+  public updateAuthorLoopMeasures(measures: LoopMeasureNotes[]): void {
+    if (this.activeAuthorConfig) {
+      this.activeAuthorConfig = { ...this.activeAuthorConfig, measures };
+    }
+  }
+
+  public async startAuthorLoop(
+    config: AuthorLoopConfig,
+    bpm: number,
+    withDrums: boolean,
+    callbacks: {
+      onStep: (barIndex: number, stepInBar: number) => void;
+    }
+  ): Promise<void> {
+    this.cancelArpeggio();
+    await this.ensureInitialized();
+    this.stopStyleLoop();
+
+    this.authorLoopWithDrums = withDrums;
+    if (withDrums && metronomeEngine.getIsRunning()) {
+      metronomeEngine.stop();
+    }
+
+    this.activeAuthorConfig = config;
+    this.activeLoopConfig = null;
+    this.activeLoopBpm = bpm;
+
+    const stepsPerBar = config.stepsPerBar;
+    const transport = Tone.getTransport();
+    transport.bpm.value = bpm;
+
+    const totalSteps = Math.max(1, config.measures.length) * stepsPerBar;
+    const steps = Array.from({ length: totalSteps }, (_, i) => i);
+
+    const sequence = new Tone.Sequence<number>(
+      (time, stepIndex) => {
+        if (!this.synth || !this.activeAuthorConfig || this.activeAuthorConfig.measures.length === 0) {
+          return;
+        }
+
+        const currentCfg = this.activeAuthorConfig;
+        const barCount = currentCfg.measures.length;
+        const barIndex = Math.floor(stepIndex / currentCfg.stepsPerBar) % barCount;
+        const stepInBar = stepIndex % currentCfg.stepsPerBar;
+        const toneNames = currentCfg.measures[barIndex]?.toneNames ?? [];
+        if (toneNames.length === 0) return;
+
+        const groove = currentCfg.drumGroove;
+
+        // 1) Rhythm Bus (Web Audio synthesized drums tailored to style/meter)
+        if (this.authorLoopWithDrums) {
+          if (groove === 'adventure-68') {
+            // Driving 6/8 cinematic adventure gallop
+            if (stepInBar === 0 || stepInBar === 2 || stepInBar === 3) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 3) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 3);
+          } else if (groove === 'industrial-rock') {
+            // Heavy mechanical 4/4 industrial stomp
+            if (stepInBar === 0 || stepInBar === 3 || stepInBar === 4 || stepInBar === 6) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 0);
+          } else if (groove === 'ballad') {
+            // Sweeping dramatic 4/4 rock ballad
+            if (stepInBar === 0 || stepInBar === 3 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 4);
+          } else if (groove === 'mexican-ballad') {
+            // Warm romantic Latin ballad / bolero-pop
+            if (stepInBar === 0 || stepInBar === 3 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 0);
+          } else if (groove === 'cricri-march') {
+            // Playful 2/4 polka / story-march bounce (La Patita)
+            if (stepInBar === 0) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 2);
+          } else if (groove === 'cricri-waltz') {
+            // Enchanted 3/4 storybook waltz (El Ropero)
+            if (stepInBar === 0) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 4) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            if (stepInBar % 2 === 0) {
+              metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0);
+            }
+          } else if (groove === 'worship') {
+            // Spacious atmospheric worship pulse
+            if (stepInBar === 0 || stepInBar === 3 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 4);
+          } else if (groove === 'reggaeton') {
+            // Authentic 4/4 Reguetón Dembow: kick on 1,2,3,4; syncopated snare on "a" of 1, "&" of 2, "a" of 3, "&" of 4
+            const sixteenthSec = 15 / Math.max(40, this.activeLoopBpm);
+            if (stepInBar === 0 || stepInBar === 2 || stepInBar === 4 || stepInBar === 6) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 1 || stepInBar === 5) {
+              metronomeEngine.triggerSnareAt(time + sixteenthSec);
+            }
+            if (stepInBar === 3 || stepInBar === 7) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 0);
+          } else if (groove === 'kpop-bts') {
+            // Punchy modern K-Pop / dance-pop electronic beat
+            const sixteenthSec = 15 / Math.max(40, this.activeLoopBpm);
+            if (stepInBar === 0 || stepInBar === 2 || stepInBar === 4 || stepInBar === 6) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 5) {
+              metronomeEngine.triggerKickAt(time + sixteenthSec);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 1);
+          } else if (groove === 'edm-walker') {
+            // Melodic EDM four-on-the-floor pulse with off-beat hi-hat pump
+            if (stepInBar === 0 || stepInBar === 2 || stepInBar === 4 || stepInBar === 6) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            if (stepInBar % 2 === 1) {
+              metronomeEngine.triggerClosedHiHatAt(time, true);
+            }
+          } else if (groove === 'anime-epic') {
+            // Dramatic orchestral-rock anime battle drive (Sawano style)
+            if (stepInBar === 0 || stepInBar === 1 || stepInBar === 3 || stepInBar === 4 || stepInBar === 6) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 0);
+          } else if (groove === 'ghibli-lyric') {
+            // Gentle cinematic Studio Ghibli pulse (Hisaishi style)
+            if (stepInBar === 0 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            if (stepInBar % 2 === 0) {
+              metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0);
+            }
+          } else if (groove === 'minecraft-ambient') {
+            // Soft spacious meditative pulse (C418 style)
+            if (stepInBar === 0) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 4) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            if (stepInBar === 0 || stepInBar === 4) {
+              metronomeEngine.triggerClosedHiHatAt(time, false);
+            }
+          } else if (groove === 'minecraft-adventure') {
+            // Crisp modern indie-synth adventure groove (Lena Raine style)
+            if (stepInBar === 0 || stepInBar === 3 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 4);
+          } else if (groove === 'jazz-smooth') {
+            // Smooth jazz/neo-soul comping pulse
+            if (stepInBar === 0 || stepInBar === 5) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar === 0 || stepInBar === 2 || stepInBar === 6);
+          } else {
+            // pop-basic 4/4
+            if (stepInBar === 0 || stepInBar === 4) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (stepInBar === 2 || stepInBar === 6) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            metronomeEngine.triggerClosedHiHatAt(time, stepInBar % 2 === 0);
+          }
+        }
+
+        // 2) Synchronized visual highlight on downbeat of each chord bar
+        if (stepInBar === 0) {
+          Tone.getDraw().schedule(() => {
+            callbacks.onStep(barIndex, stepInBar);
+          }, time);
+        }
+
+        // 3) Piano Bus harmony comping adapted to each genre/author
+        const bass = toneNames[0];
+        const upper = toneNames.slice(1);
+        const upperSafe = upper.length > 0 ? upper : toneNames;
+
+        if (groove === 'adventure-68') {
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.008, i === 0 ? 0.84 : 0.72);
+            });
+          } else if (stepInBar === 2) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.56);
+          } else if (stepInBar === 3) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.008, i === 0 ? 0.78 : 0.66);
+            });
+          } else if (stepInBar === 5) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.54);
+          }
+        } else if (groove === 'industrial-rock') {
+          if (stepInBar === 0 || stepInBar === 4) {
+            this.triggerInstrument(toneNames, '8n.', time, 0.84);
+          } else if (stepInBar === 2 || stepInBar === 6) {
+            this.triggerInstrument(toneNames, '8n', time, 0.74);
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(bass, '16n', time, 0.8);
+          }
+        } else if (groove === 'ballad') {
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n.', time + i * 0.028, i === 0 ? 0.82 : 0.66);
+            });
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(upperSafe, '2n', time, 0.58);
+          } else if (stepInBar === 6 && upperSafe.length >= 2) {
+            this.triggerInstrument(upperSafe.slice(-2), '4n', time, 0.5);
+          }
+        } else if (groove === 'mexican-ballad') {
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n', time + i * 0.022, i === 0 ? 0.8 : 0.66);
+            });
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n.', time, 0.54);
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(bass, '4n', time, 0.74);
+          } else if (stepInBar === 6) {
+            this.triggerInstrument(upperSafe, '4n', time, 0.6);
+          }
+        } else if (groove === 'cricri-march') {
+          // Crisp playful 2/4 oom-pah bounce
+          if (stepInBar === 0) {
+            this.triggerInstrument(bass, '8n.', time, 0.84);
+          } else if (stepInBar === 2) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.7);
+          } else if (stepInBar === 3 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 1], '16n', time, 0.52);
+          }
+        } else if (groove === 'cricri-waltz') {
+          // Enchanted 3/4 waltz: bass on 1, upper chord on 2 and 3
+          if (stepInBar === 0) {
+            this.triggerInstrument(bass, '4n.', time, 0.82);
+            this.triggerInstrument(upperSafe[0] ?? bass, '4n', time + 0.015, 0.56);
+          } else if (stepInBar === 2) {
+            this.triggerInstrument(upperSafe, '4n', time, 0.62);
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(upperSafe, '4n', time, 0.58);
+          }
+        } else if (groove === 'worship') {
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '1m', time + i * 0.024, i === 0 ? 0.78 : 0.6);
+            });
+          } else if (stepInBar === 3 && toneNames.length >= 3) {
+            this.triggerInstrument(toneNames[toneNames.length - 1], '4n', time, 0.46);
+          } else if (stepInBar === 5 && toneNames.length >= 3) {
+            this.triggerInstrument(toneNames[toneNames.length - 2], '4n', time, 0.44);
+          }
+        } else if (groove === 'reggaeton') {
+          // Tight syncopated urban stabs locking into the dembow bounce
+          const sixteenthSec = 15 / Math.max(40, this.activeLoopBpm);
+          if (stepInBar === 0) {
+            this.triggerInstrument(toneNames, '8n', time, 0.82);
+          } else if (stepInBar === 1) {
+            this.triggerInstrument(upperSafe, '16n', time + sixteenthSec, 0.64);
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.68);
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(bass, '8n.', time, 0.8);
+          } else if (stepInBar === 5) {
+            this.triggerInstrument(upperSafe, '16n', time + sixteenthSec, 0.64);
+          } else if (stepInBar === 7) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          }
+        } else if (groove === 'kpop-bts') {
+          // Glossy dynamic K-Pop syncopated piano/synth comping
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.01, i === 0 ? 0.82 : 0.68);
+            });
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          } else if (stepInBar === 5) {
+            this.triggerInstrument(toneNames, '8n', time, 0.72);
+          } else if (stepInBar === 7) {
+            this.triggerInstrument(upperSafe, '16n', time, 0.58);
+          }
+        } else if (groove === 'edm-walker') {
+          // Anthemic melodic EDM atmospheric chord pulse
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n', time + i * 0.014, i === 0 ? 0.82 : 0.68);
+            });
+          } else if (stepInBar === 2 || stepInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.58);
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(toneNames, '4n.', time, 0.74);
+          } else if (stepInBar === 7 && toneNames.length >= 2) {
+            this.triggerInstrument(toneNames[toneNames.length - 1], '8n', time, 0.52);
+          }
+        } else if (groove === 'anime-epic') {
+          // Urgent epic anime battle ostinato + soaring chord accents
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.008, i === 0 ? 0.86 : 0.74);
+            });
+          } else if (stepInBar === 2 || stepInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.66);
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(bass, '8n', time, 0.82);
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(toneNames, '4n', time, 0.78);
+          } else if (stepInBar === 7) {
+            this.triggerInstrument(bass, '16n', time, 0.76);
+          }
+        } else if (groove === 'ghibli-lyric') {
+          // Flowing, nostalgic Joe Hisaishi lyrical piano roll
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '1m', time + i * 0.032, i === 0 ? 0.78 : 0.62);
+            });
+          } else if (stepInBar === 3 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 1], '4n', time, 0.54);
+          } else if (stepInBar === 5 && upperSafe.length >= 2) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 2], '4n', time, 0.48);
+          } else if (stepInBar === 7 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[0], '8n', time, 0.44);
+          }
+        } else if (groove === 'minecraft-ambient') {
+          // Clean, spacious, resonant C418 ambient piano chords
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '1m', time + i * 0.042, i === 0 ? 0.72 : 0.56);
+            });
+          } else if (stepInBar === 5 && toneNames.length >= 3) {
+            this.triggerInstrument(toneNames[toneNames.length - 1], '2n', time, 0.42);
+          }
+        } else if (groove === 'minecraft-adventure') {
+          // Bright rhythmic Lena Raine indie-adventure synth-piano pulse
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '4n.', time + i * 0.012, i === 0 ? 0.8 : 0.66);
+            });
+          } else if (stepInBar === 2 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[upperSafe.length - 1], '8n', time, 0.58);
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.64);
+          } else if (stepInBar === 5 && upperSafe.length >= 2) {
+            this.triggerInstrument(upperSafe.slice(-2), '8n', time, 0.6);
+          } else if (stepInBar === 7 && upperSafe.length >= 1) {
+            this.triggerInstrument(upperSafe[0], '8n', time, 0.54);
+          }
+        } else if (groove === 'jazz-smooth') {
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n.', time + i * 0.016, i === 0 ? 0.76 : 0.62);
+            });
+          } else if (stepInBar === 3) {
+            this.triggerInstrument(upperSafe, '4n', time, 0.56);
+          } else if (stepInBar === 6) {
+            this.triggerInstrument(upperSafe, '8n', time, 0.52);
+          }
+        } else {
+          // pop-basic
+          if (stepInBar === 0) {
+            toneNames.forEach((n, i) => {
+              this.triggerInstrument(n, '2n.', time + i * 0.014, i === 0 ? 0.8 : 0.66);
+            });
+          } else if (stepInBar === 4) {
+            this.triggerInstrument(upperSafe, '4n.', time, 0.58);
+          }
+        }
+      },
+      steps,
+      '8n'
+    );
+
+    sequence.loop = true;
+    this.loopSequence = sequence;
+
+    transport.stop();
+    transport.position = 0;
+    sequence.start(0);
+    transport.start('+0.03');
+  }
+
   public stopStyleLoop(): void {
     const transport = Tone.getTransport();
     transport.stop();
@@ -660,6 +1296,7 @@ class RhodesAudioEngine {
       this.loopSequence = null;
     }
     this.activeLoopCallbacks = null;
+    this.activeAuthorConfig = null;
     if (this.synth) {
       this.synth.releaseAll();
     }

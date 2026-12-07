@@ -7,6 +7,11 @@ import { CircleOfFifths } from './components/CircleOfFifths';
 import { SongbookMode } from './components/SongbookMode';
 import { ComposersMode } from './components/ComposersMode';
 import { NegativeHarmonyMode } from './components/NegativeHarmonyMode';
+import { TonalFunctionsLab } from './components/TonalFunctionsLab';
+import { HarmonicFoundationsLab } from './components/HarmonicFoundationsLab';
+import { HarmonicRhythmBluesLab } from './components/HarmonicRhythmBluesLab';
+import { CadencesLab } from './components/CadencesLab';
+import { VoiceLeadingPolychordsLab } from './components/VoiceLeadingPolychordsLab';
 import { MainMenuHub, STUDIO_MODULES, StudioModuleId } from './components/MainMenuHub';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { MetronomeModal } from './components/MetronomeModal';
@@ -479,6 +484,7 @@ export default function App() {
           />
         )}
         {mode === 'scales' && <ScalesFactory externalSelection={scaleJumpRequest} />}
+        {mode === 'foundations' && <HarmonicFoundationsLab />}
         {mode === 'circle' && <CircleOfFifths />}
         {mode === 'songbook' && (
           <SongbookMode masterBpm={masterBpm} onMasterBpmChange={handleMasterBpmChange} />
@@ -493,6 +499,15 @@ export default function App() {
         {mode === 'negative' && (
           <NegativeHarmonyMode masterBpm={masterBpm} onMasterBpmChange={handleMasterBpmChange} />
         )}
+        {mode === 'tonal-lab' && <TonalFunctionsLab />}
+        {mode === 'blues-rhythm' && (
+          <HarmonicRhythmBluesLab
+            masterBpm={masterBpm}
+            onMasterBpmChange={handleMasterBpmChange}
+          />
+        )}
+        {mode === 'cadences-lab' && <CadencesLab />}
+        {mode === 'voice-leading-polychords' && <VoiceLeadingPolychordsLab />}
       </main>
 
       {/* Pie de página */}
