@@ -24,6 +24,7 @@ export const SONG_GENRE_FILTERS: SongGenreOption[] = [
   { id: 'cumbia', label: 'Cumbia' },
   { id: 'corrido', label: 'Corrido Tumbado' },
   { id: 'pentecostal', label: 'Pentecostal' },
+  { id: 'bolero', label: 'Bolero' },
 ];
 
 export type SongChordQuality =
@@ -169,6 +170,7 @@ export interface SongEntry {
   originalPreferFlats: boolean;
   defaultBpm: number;
   harmonicSecret: string;
+  teachingNote?: string;
   progressionTag: string; // concise Roman summary for search & quick preview
   searchKeywords: string[];
   chords: SongChordStep[];
@@ -990,6 +992,184 @@ export const SONGBOOK_SONGS: SongEntry[] = [
       { rootOffset: 2, quality: 'm7', roman: 'ii7' },
       { rootOffset: 7, quality: '7b9', roman: 'V7b9' },
       { rootOffset: 0, quality: 'maj', roman: 'I' },
+    ],
+  },
+
+  // ======================== CLÁSICOS DEL BOLERO (5) ========================
+  {
+    id: 'besame-mucho',
+    title: 'Bésame Mucho',
+    artist: 'Consuelo Velázquez',
+    genre: 'bolero',
+    genreLabel: 'Bolero',
+    tonicPc: 2, // Dm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 80,
+    progressionTag: 'im - ivm - im - V7 - ivm - im - II7 - V7',
+    teachingNote:
+      'Enseña el drama del bolero en tonalidad menor y el uso del dominante secundario II7 (V7/V) para preparar con máxima tensión la llegada al V7.',
+    harmonicSecret:
+      'Alterna el reposo melancólico entre tónica (im) y subdominante menor (ivm) hasta introducir el giro clave II7 (E7 en Re menor): un dominante secundario que empuja con fuerza hacia el V7 (A7) y multiplica la carga emotiva del estribillo.',
+    searchKeywords: [
+      'bolero',
+      'consuelo velazquez',
+      'clasicos del bolero',
+      'dominante secundario',
+      'ii7',
+      'menor',
+      'dm',
+      'gm',
+      'a7',
+      'e7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'im' },
+      { rootOffset: 5, quality: 'min', roman: 'ivm' },
+      { rootOffset: 0, quality: 'min', roman: 'im' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+      { rootOffset: 5, quality: 'min', roman: 'ivm' },
+      { rootOffset: 0, quality: 'min', roman: 'im' },
+      { rootOffset: 2, quality: '7', roman: 'II7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'sabor-a-mi',
+    title: 'Sabor a Mí',
+    artist: 'Álvaro Carrillo',
+    genre: 'bolero',
+    genreLabel: 'Bolero',
+    tonicPc: 0, // C
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 76,
+    progressionTag: 'IMaj7 - #I°7 - iim7 - V7 - iiim7 - VI7 - iim7 - V7',
+    teachingNote:
+      'Enseña cómo enlazar IMaj7 y iim7 mediante el acorde disminuido de paso #I°7 y prolongar la cadencia con el giro iiim7 – VI7 – iim7 – V7.',
+    harmonicSecret:
+      'El acorde disminuido cromático #I°7 (C#°7 en Do Mayor) crea un puente ascendente irresistible en el bajo (Do → Do# → Re), y luego sustituye el regreso a la tónica por el ciclo elegante iiim7 – VI7 – iim7 – V7.',
+    searchKeywords: [
+      'bolero',
+      'alvaro carrillo',
+      'clasicos del bolero',
+      'disminuido de paso',
+      '#i°7',
+      'c#dim7',
+      'ii-v-i',
+      'los panchos',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 1, quality: 'dim7', roman: '#I°7', preferSpelling: 'sharp' },
+      { rootOffset: 2, quality: 'm7', roman: 'iim7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+      { rootOffset: 4, quality: 'm7', roman: 'iiim7' },
+      { rootOffset: 9, quality: '7', roman: 'VI7' },
+      { rootOffset: 2, quality: 'm7', roman: 'iim7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'historia-de-un-amor',
+    title: 'Historia de un Amor',
+    artist: 'Carlos Eleta Almarán',
+    genre: 'bolero',
+    genreLabel: 'Bolero',
+    tonicPc: 0, // Cm
+    keyMode: 'minor',
+    originalPreferFlats: true,
+    defaultBpm: 84,
+    progressionTag: 'im - bVII - bVI - V7',
+    teachingNote:
+      'Enseña la cadencia andaluza en bolero: bajo descendente paso a paso desde la tónica menor hasta la tensión del dominante V7 con sensible.',
+    harmonicSecret:
+      'Con solo cuatro acordes construye un dramatismo inmortal: el bajo camina en línea descendente (Do → Sib → Lab → Sol) combinando la nostalgia de la escala Menor Natural en bVII–bVI con el filo de la Menor Armónica en el V7.',
+    searchKeywords: [
+      'bolero',
+      'carlos eleta almaran',
+      'clasicos del bolero',
+      'cadencia andaluza',
+      'cm',
+      'bb',
+      'ab',
+      'g7',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'min', roman: 'im' },
+      { rootOffset: 10, quality: 'maj', roman: 'bVII' },
+      { rootOffset: 8, quality: 'maj', roman: 'bVI' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'reloj',
+    title: 'Reloj',
+    artist: 'Roberto Cantoral',
+    genre: 'bolero',
+    genreLabel: 'Bolero',
+    tonicPc: 0, // C
+    keyMode: 'major',
+    originalPreferFlats: false,
+    defaultBpm: 74,
+    progressionTag: 'IMaj7 - vim7 - iim7 - V7',
+    teachingNote:
+      'Enseña el círculo armónico clásico del bolero (I – vi – ii – V) con cuatríadas para dominar la conducción suave de 3ª y 7ª en el piano.',
+    harmonicSecret:
+      'Es la puerta de entrada ideal al bolero con cuatríadas: cada acorde comparte dos notas con el anterior (CMaj7 → Am7 → Dm7 → G7), permitiendo acompañar con movimientos mínimos de dedos y una calidez continua.',
+    searchKeywords: [
+      'bolero',
+      'roberto cantoral',
+      'clasicos del bolero',
+      'circulo',
+      'i-vi-ii-v',
+      'cuatriadas',
+      'ii-v-i',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 9, quality: 'm7', roman: 'vim7' },
+      { rootOffset: 2, quality: 'm7', roman: 'iim7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
+    ],
+  },
+  {
+    id: 'contigo-aprendi',
+    title: 'Contigo Aprendí',
+    artist: 'Armando Manzanero',
+    genre: 'bolero',
+    genreLabel: 'Bolero',
+    tonicPc: 5, // F
+    keyMode: 'major',
+    originalPreferFlats: true,
+    defaultBpm: 72,
+    progressionTag: 'IMaj7 - III7 - vim7 - vm7 - I7 - IVMaj7 - ivm7 - iiim7 - VI7 - iim7 - V7',
+    teachingNote:
+      'Enseña dominantes secundarios (III7, VI7), II–V secundario hacia el IV (vm7 – I7 → IVMaj7) e intercambio modal emotivo con el ivm7.',
+    harmonicSecret:
+      'Una clase magistral de bolero sofisticado: usa III7 para visitar el relativo menor (vim7), arma un II–V secundario (vm7 – I7) para brillar en IVMaj7, conmueve con el préstamo menor ivm7 y regresa en cadena elegante por iiim7 – VI7 – iim7 – V7.',
+    searchKeywords: [
+      'bolero',
+      'armando manzanero',
+      'clasicos del bolero',
+      'intercambio modal',
+      'ivm7',
+      'dominantes secundarios',
+      'ii-v-i',
+      'filin',
+    ],
+    chords: [
+      { rootOffset: 0, quality: 'maj7', roman: 'IMaj7' },
+      { rootOffset: 4, quality: '7', roman: 'III7' },
+      { rootOffset: 9, quality: 'm7', roman: 'vim7' },
+      { rootOffset: 7, quality: 'm7', roman: 'vm7' },
+      { rootOffset: 0, quality: '7', roman: 'I7' },
+      { rootOffset: 5, quality: 'maj7', roman: 'IVMaj7' },
+      { rootOffset: 5, quality: 'm7', roman: 'ivm7' },
+      { rootOffset: 4, quality: 'm7', roman: 'iiim7' },
+      { rootOffset: 9, quality: '7', roman: 'VI7' },
+      { rootOffset: 2, quality: 'm7', roman: 'iim7' },
+      { rootOffset: 7, quality: '7', roman: 'V7' },
     ],
   },
 ];

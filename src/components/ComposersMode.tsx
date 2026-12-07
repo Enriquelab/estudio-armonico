@@ -1,0 +1,473 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Lightbulb, Play, Sparkles, Square, Volume2 } from 'lucide-react';
+import { COMPOSER_PROFILES, ComposerProfile } from '../music/composers';
+import { BaseLetter, NOTE_COLORS } from '../music/theory';
+import { GroovePatternId, rhodesEngine } from '../audio/rhodesEngine';
+import { PianoKeyboard } from './PianoKeyboard';
+import { ColorLegend } from './ColorLegend';
+
+interface ComposersModeProps {
+  masterBpm: number;
+  onMasterBpmChange: (nextBpm: number) => void;
+  onOpenNegativeHarmony?: () => void;
+}
+
+const NOTE_SWATCH_CLASS: Record<BaseLetter, string> = {
+  C: 'bg-[#1565C0] border-[#64B5F6]',
+  D: 'bg-[#2E7D32] border-[#66BB6A]',
+  E: 'bg-[#EAB308] border-[#FEF08A]',
+  F: 'bg-[#EA580C] border-[#FDBA74]',
+  G: 'bg-[#DC2626] border-[#FCA5A5]',
+  A: 'bg-[#9333EA] border-[#D8B4FE]',
+  B: 'bg-[#FF80AB] border-[#FFC1D6]',
+};
+
+const NOTE_HATCH_CLASS: Record<BaseLetter, string> = {
+  C: 'accidental-hatch-dark',
+  D: 'accidental-hatch-dark',
+  E: 'accidental-hatch-light',
+  F: 'accidental-hatch-dark',
+  G: 'accidental-hatch-dark',
+  A: 'accidental-hatch-dark',
+  B: 'accidental-hatch-light',
+};
+
+export function ComposersMode({
+  masterBpm,
+  onMasterBpmChange,
+  onOpenNegativeHarmony,
+}: ComposersModeProps) {
+  const [selectedComposerId, setSelectedComposerId] = useState<string>(COMPOSER_PROFILES[0].id);
+  const [activeChordIndex, setActiveChordIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [currentBeat, setCurrentBeat] = useState<number>(0);
+  const [useStyleGroove, setUseStyleGroove] = useState<boolean>(true);
+
+  const selectedComposer: ComposerProfile = useMemo(() => {
+    return (
+      COMPOSER_PROFILES.find((composer) => composer.id === selectedComposerId) ??
+      COMPOSER_PROFILES[0]
+    );
+  }, [selectedComposerId]);
+
+  const activeChord = selectedComposer.chords[activeChordIndex] ?? selectedComposer.chords[0];
+
+  useEffect(() => {
+    return () => {
+      rhodesEngine.stopStyleLoop();
+      rhodesEngine.cancelArpeggio();
+    };
+  }, []);
+
+  const buildLoopConfig = (composer: ComposerProfile, withStyleGroove: boolean) => {
+    const pattern: GroovePatternId =
+      withStyleGroove && composer.groovePattern !== 'simple' ? composer.groovePattern : 'simple';
+    return {
+      groovePattern: pattern,
+      measures: composer.chords.map((step) => ({
+        toneNames: step.notes.map((n) => n.toneName),
+      })),
+    };
+  };
+
+  const handleSelectComposer = (composer: ComposerProfile) => {
+    if (isPlaying) {
+      rhodesEngine.stopStyleLoop();
+      setIsPlaying(false);
+      setCurrentBeat(0);
+    }
+    setSelectedComposerId(composer.id);
+    setActiveChordIndex(0);
+    const firstChord = composer.chords[0];
+    if (firstChord) {
+      void rhodesEngine.playChordBlock(
+        firstChord.notes.map((n) => n.toneName),
+        1.55
+      );
+    }
+  };
+
+  const handleChordClick = (index: number) => {
+    if (isPlaying) {
+      rhodesEngine.stopStyleLoop();
+      setIsPlaying(false);
+      setCurrentBeat(0);
+    }
+    setActiveChordIndex(index);
+    const chord = selectedComposer.chords[index];
+    if (chord) {
+      void rhodesEngine.playChordBlock(
+        chord.notes.map((n) => n.toneName),
+        1.75
+      );
+    }
+  };
+
+  const handleTogglePlay = async () => {
+    if (isPlaying) {
+      rhodesEngine.stopStyleLoop();
+      setIsPlaying(false);
+      setCurrentBeat(0);
+      return;
+    }
+
+    setIsPlaying(true);
+    setActiveChordIndex(0);
+    setCurrentBeat(0);
+
+    await rhodesEngine.startProgressionLoop(
+      buildLoopConfig(selectedComposer, useStyleGroove),
+      masterBpm,
+      {
+        onStep: (barIndex, beatIndex) => {
+          setActiveChordIndex(barIndex);
+          setCurrentBeat(beatIndex);
+        },
+      }
+    );
+  };
+
+  const handleToggleGrooveMode = (nextUseStyle: boolean) => {
+    setUseStyleGroove(nextUseStyle);
+    if (isPlaying) {
+      rhodesEngine.updateProgressionLoop(buildLoopConfig(selectedComposer, nextUseStyle));
+    }
+  };
+
+  const chordGridClass =
+    selectedComposer.chords.length === 5
+      ? 'grid-cols-2 sm:grid-cols-5'
+      : selectedComposer.chords.length === 6
+        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+        : 'grid-cols-2 sm:grid-cols-4';
+
+  return (
+    <div className="space-y-7">
+      {/* Encabezado de sección */}
+      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1D212C] pb-5">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E5A93B]">
+            Análisis Armónico de 12 Maestros
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Compositores y su Lenguaje Armónico
+          </h1>
+          <p className="text-sm text-zinc-400 max-w-2xl">
+            Explora el ADN armónico, un recurso práctico aplicable al teclado y la progresión
+            característica de cada maestro con voicings listos para sonar en el piano Rhodes.
+          </p>
+        </div>
+
+        <div className="text-xs text-zinc-400 font-mono shrink-0">
+          {COMPOSER_PROFILES.length} maestros · Toca cada acorde o reproduce el ciclo completo
+        </div>
+      </section>
+
+      {/* Selector de 12 Compositores */}
+      <section aria-label="Selector de compositores" className="space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+          {COMPOSER_PROFILES.map((composer, idx) => {
+            const isSelected = composer.id === selectedComposer.id;
+            const firstRoot = composer.chords[0]?.rootLetter ?? 'C';
+            return (
+              <button
+                key={composer.id}
+                type="button"
+                onClick={() => handleSelectComposer(composer)}
+                aria-pressed={isSelected}
+                className={`group text-left rounded-xl p-3.5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                  isSelected
+                    ? 'bg-[#191D28] border-[#E5A93B] shadow-[0_0_0_1px_rgba(229,169,59,0.28)]'
+                    : 'bg-[#13151C] border-[#232734] hover:border-[#3A4154] hover:bg-[#171A23]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span
+                    className={`w-2.5 h-2.5 rounded-[3px] border ${NOTE_SWATCH_CLASS[firstRoot]} shrink-0`}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div
+                  className={`text-sm font-semibold leading-snug truncate ${
+                    isSelected ? 'text-white' : 'text-zinc-200 group-hover:text-white'
+                  }`}
+                >
+                  {composer.name}
+                </div>
+                <div
+                  className={`text-xs mt-1 truncate ${
+                    isSelected ? 'text-[#E5A93B]' : 'text-zinc-400'
+                  }`}
+                >
+                  {composer.styleLabel}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Panel de Análisis Armónico del Compositor Seleccionado */}
+      <section
+        aria-label={`Análisis de ${selectedComposer.name}`}
+        className="rounded-2xl bg-[#13151C] border border-[#232734] p-5 sm:p-6 space-y-6"
+      >
+        {/* Cabecera del maestro */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#202431]">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                {selectedComposer.name}
+              </h2>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#E5A93B]">
+                {selectedComposer.styleLabel}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-zinc-400">
+              {selectedComposer.keyLabel} · Progresión:{' '}
+              <span className="font-mono text-zinc-200">{selectedComposer.progressionSummary}</span>
+            </p>
+          </div>
+
+          {/* Controles de reproducción */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {selectedComposer.groovePattern !== 'simple' && (
+              <div
+                className="inline-flex rounded-lg bg-[#0E1016] border border-[#262B3A] p-0.5 text-xs"
+                role="group"
+                aria-label="Modo de acompañamiento"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleToggleGrooveMode(true)}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    useStyleGroove
+                      ? 'bg-[#232838] text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {selectedComposer.grooveLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleGrooveMode(false)}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    !useStyleGroove
+                      ? 'bg-[#232838] text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Acordes en Bloque
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onMasterBpmChange(selectedComposer.defaultBpm)}
+              disabled={masterBpm === selectedComposer.defaultBpm}
+              className={`px-3 py-2 rounded-lg border text-xs font-mono tabular-nums transition-colors whitespace-nowrap cursor-pointer ${
+                masterBpm === selectedComposer.defaultBpm
+                  ? 'bg-[#101218] border-[#222634] text-zinc-500 cursor-default'
+                  : 'bg-[#161922] border-[#2B3142] text-zinc-300 hover:text-white hover:border-[#3D455C]'
+              }`}
+            >
+              Tempo sugerido: {selectedComposer.defaultBpm} BPM
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                isPlaying
+                  ? 'bg-[#2A1B1D] border border-[#991B1B] text-red-100 hover:bg-[#3A2225]'
+                  : 'bg-[#E5A93B] text-[#0B0C10] hover:bg-[#F0B94D]'
+              }`}
+            >
+              {isPlaying ? (
+                <>
+                  <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  <span>Detener</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  <span>Reproducir Progresión</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* ADN Armónico + Truco Aplicable */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7 rounded-xl bg-[#0F1117] border border-[#222634] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
+              <Sparkles className="w-4 h-4 text-[#E5A93B] shrink-0" aria-hidden="true" />
+              <span>ADN Armónico</span>
+            </div>
+            <ul className="space-y-2.5 text-sm text-zinc-300 leading-relaxed">
+              {selectedComposer.harmonicDna.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span
+                    className="mt-2 w-1.5 h-1.5 rounded-full bg-[#E5A93B] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="lg:col-span-5 rounded-xl bg-[#0F1117] border border-[#222634] p-4 sm:p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E5A93B]">
+                <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Truco Aplicable</span>
+              </div>
+              <p className="text-sm text-zinc-200 leading-relaxed">
+                {selectedComposer.applicableTrick}
+              </p>
+            </div>
+
+            {selectedComposer.id === 'jacob-collier' && onOpenNegativeHarmony && (
+              <button
+                type="button"
+                onClick={onOpenNegativeHarmony}
+                className="inline-flex items-center justify-between gap-2 w-full px-3.5 py-2.5 rounded-lg bg-[#1A1710] border border-[#5C451A] hover:border-[#E5A93B] text-xs font-semibold text-[#F5D08A] hover:text-white transition-colors cursor-pointer"
+              >
+                <span>Practicar en nuestra pestaña de Armonía Negativa</span>
+                <ArrowRight className="w-4 h-4 text-[#E5A93B] shrink-0" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Progresión Característica Tocable */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-white">Progresión Característica</h3>
+              <span className="text-xs text-zinc-400">
+                (Haz clic en cualquier acorde para escucharlo en el Rhodes)
+              </span>
+            </div>
+
+            {isPlaying && (
+              <div
+                className="flex items-center gap-1.5 text-xs font-mono text-zinc-400"
+                aria-label={`Pulso ${currentBeat + 1} de 4`}
+              >
+                <span className="mr-1">Pulso</span>
+                {[0, 1, 2, 3].map((beat) => (
+                  <span
+                    key={beat}
+                    className={`w-5 h-5 rounded flex items-center justify-center text-[11px] font-bold transition-colors ${
+                      currentBeat === beat
+                        ? 'bg-[#E5A93B] text-[#0B0C10]'
+                        : 'bg-[#1A1E29] text-zinc-500'
+                    }`}
+                  >
+                    {beat + 1}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className={`grid ${chordGridClass} gap-3`}>
+            {selectedComposer.chords.map((step, index) => {
+              const isActive = index === activeChordIndex;
+              const rootSpec = NOTE_COLORS[step.rootLetter];
+              return (
+                <button
+                  key={`${selectedComposer.id}-${step.bar}-${step.symbol}`}
+                  type="button"
+                  onClick={() => handleChordClick(index)}
+                  aria-pressed={isActive}
+                  className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                    isActive
+                      ? 'bg-[#1B202E] border-[#E5A93B] shadow-[0_0_0_1px_rgba(229,169,59,0.28)]'
+                      : 'bg-[#0F1117] border-[#232734] hover:border-[#3A4154] hover:bg-[#151822]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-mono text-zinc-400">{step.roman}</span>
+                    <span
+                      className={`w-3 h-3 rounded-[3px] border ${NOTE_SWATCH_CLASS[step.rootLetter]} ${
+                        step.notes[0]?.isAccidental ? NOTE_HATCH_CLASS[step.rootLetter] : ''
+                      } shrink-0`}
+                      title={`Fundamental: ${step.notes[0]?.spanishName ?? rootSpec.spanishName} (${rootSpec.colorName})`}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="text-lg font-bold text-white tracking-tight font-mono">
+                    {step.symbol}
+                  </div>
+                  <div className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-snug">
+                    {step.functionNote}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Teclado Rhodes de 3 Octavas Sincronizado */}
+      <section
+        aria-label="Piano Rhodes sincronizado"
+        className="rounded-2xl bg-[#13151C] border border-[#232734] p-4 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-xl font-bold font-mono text-white">{activeChord.symbol}</span>
+            <span className="text-sm font-mono text-[#E5A93B]">{activeChord.roman}</span>
+            <span className="text-xs text-zinc-400">
+              Fórmula: <span className="font-mono text-zinc-200">{activeChord.formula}</span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activeChord.notes.map((note) => (
+              <span
+                key={`${note.midi}-${note.degree}`}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0F1117] border border-[#252A38] text-xs"
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-[2px] border ${NOTE_SWATCH_CLASS[note.baseLetter]} ${
+                    note.isAccidental ? NOTE_HATCH_CLASS[note.baseLetter] : ''
+                  } shrink-0`}
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-zinc-100">{note.spanishName}</span>
+                <span className="text-zinc-500 font-mono">{note.degree}</span>
+              </span>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => handleChordClick(activeChordIndex)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#191D28] border border-[#2D3346] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#454E68] transition-colors cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#E5A93B]" aria-hidden="true" />
+              <span>Escuchar</span>
+            </button>
+          </div>
+        </div>
+
+        <PianoKeyboard activeNotes={activeChord.notes} arpeggioMidi={null} />
+
+        <ColorLegend />
+      </section>
+
+      {/* Nota discreta al pie */}
+      <p className="text-center text-xs text-zinc-500 pt-1">
+        Ejemplos armónicos originales con fines exclusivamente educativos y de análisis musical.
+      </p>
+    </div>
+  );
+}

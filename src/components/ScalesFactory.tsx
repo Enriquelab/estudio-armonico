@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Compass,
   Headphones,
   Layers,
   Play,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   Sparkles,
   Square,
+  Table2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -27,6 +29,9 @@ import {
 import { rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
+import { MasterHarmonizationTable } from './MasterHarmonizationTable';
+
+type ScalesSubTab = 'explorador' | 'tabla-maestra';
 
 export interface ScalePresetRequest {
   rootId: string;
@@ -121,6 +126,7 @@ function createChallengeRound(previousScaleId?: string): EarChallengeRound {
 }
 
 export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
+  const [activeSubTab, setActiveSubTab] = useState<ScalesSubTab>('explorador');
   const [rootId, setRootId] = useState<string>(externalSelection?.rootId ?? 'C');
   const [scaleId, setScaleId] = useState<string>(externalSelection?.scaleId ?? 'menor-armonica');
   const [activeMidi, setActiveMidi] = useState<number | null>(null);
@@ -141,6 +147,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
   useEffect(() => {
     if (!externalSelection) return;
     rhodesEngine.cancelArpeggio();
+    setActiveSubTab('explorador');
     setIsPlayingScale(false);
     setActiveMidi(null);
     setIsChallengeOpen(false);
@@ -169,6 +176,12 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
     rhodesEngine.cancelArpeggio();
     setIsPlayingScale(false);
     setActiveMidi(null);
+  };
+
+  const handleSubTabChange = (nextTab: ScalesSubTab) => {
+    if (nextTab === activeSubTab) return;
+    stopPlayback();
+    setActiveSubTab(nextTab);
   };
 
   const playCurrentScale = (targetNotes = computed.notes, highlightKeyboard = true) => {
@@ -307,8 +320,76 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
 
   return (
     <div className="space-y-8">
-      {/* Escenario Principal: Escala, Paso a Paso y Piano */}
-      <section className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-7 space-y-6">
+      {/* Navegación interna de Escalas y Modos */}
+      <nav
+        aria-label="Vistas de Escalas y Modos"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+      >
+        <button
+          type="button"
+          onClick={() => handleSubTabChange('explorador')}
+          aria-pressed={activeSubTab === 'explorador'}
+          className={`flex items-center gap-3.5 px-4 py-3.5 rounded-xl border text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93B] cursor-pointer ${
+            activeSubTab === 'explorador'
+              ? 'bg-[#1A1F2C] border-[#E5A93B] text-white'
+              : 'bg-[#13151C] hover:bg-[#191D28] border-[#232734] text-zinc-300'
+          }`}
+        >
+          <span
+            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+              activeSubTab === 'explorador'
+                ? 'bg-[#E5A93B] text-[#0B0C10]'
+                : 'bg-[#1B1F2B] text-zinc-400'
+            }`}
+          >
+            <Compass className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-base font-bold leading-snug truncate">
+              Explorador de Escalas
+            </div>
+            <div className="text-xs text-zinc-400 truncate mt-0.5">
+              Fórmula paso a paso, campo armónico y reto auditivo
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSubTabChange('tabla-maestra')}
+          aria-pressed={activeSubTab === 'tabla-maestra'}
+          className={`flex items-center gap-3.5 px-4 py-3.5 rounded-xl border text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93B] cursor-pointer ${
+            activeSubTab === 'tabla-maestra'
+              ? 'bg-[#1A1F2C] border-[#E5A93B] text-white'
+              : 'bg-[#13151C] hover:bg-[#191D28] border-[#232734] text-zinc-300'
+          }`}
+        >
+          <span
+            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+              activeSubTab === 'tabla-maestra'
+                ? 'bg-[#E5A93B] text-[#0B0C10]'
+                : 'bg-[#1B1F2B] text-zinc-400'
+            }`}
+          >
+            <Table2 className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-base font-bold leading-snug truncate">
+              Tabla Maestra de Armonización
+            </div>
+            <div className="text-xs text-zinc-400 truncate mt-0.5">
+              Fundamentales, Modos Griegos, Jazz Avanzado y Pentatónicas/Simétricas
+            </div>
+          </div>
+        </button>
+      </nav>
+
+      {activeSubTab === 'tabla-maestra' ? (
+        <MasterHarmonizationTable rootId={rootId} onRootChange={setRootId} />
+      ) : (
+        <>
+          {/* Escenario Principal: Escala, Paso a Paso y Piano */}
+          <section className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-7 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-400">
@@ -336,13 +417,19 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
             {!isMysteryHidden && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
                 <span className="text-lg sm:text-xl font-mono font-medium text-[#E5A93B] tabular-nums">
+                  {computed.definition.degrees.slice(0, -1).join(' - ')}
+                </span>
+                <span aria-hidden="true" className="text-zinc-600">
+                  ·
+                </span>
+                <span className="text-sm sm:text-base font-mono text-zinc-400 tabular-nums">
                   {computed.formulaString}
                 </span>
                 {blueNote && (
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#38BDF8]">
                     <Sparkles className="w-4 h-4" aria-hidden="true" />
                     <span>
-                      Nota Azul: {blueNote.displayName} ({blueNote.spanishName} · {blueNote.degree})
+                      Blue Note: {blueNote.displayName} ({blueNote.spanishName} · {blueNote.degree})
                     </span>
                   </span>
                 )}
@@ -635,8 +722,8 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
         <ColorLegend />
       </section>
 
-      {/* Generador Universal de Campo Armónico (5 niveles de apilamiento por terceras) */}
-      {!isMysteryHidden && (
+      {/* Generador Universal de Campo Armónico (solo escalas con campo diatónico de 7 grados) */}
+      {!isMysteryHidden && harmonicField.length > 0 && (
         <section className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-7 space-y-6">
           <div className="space-y-4">
             <div className="flex flex-col md:flex-row md:items-baseline justify-between gap-2">
@@ -925,9 +1012,11 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
         </div>
 
         <div className="lg:col-span-7 space-y-6 lg:border-l lg:border-[#1E222D] lg:pl-8">
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold text-white">2. Escala o Modo</h2>
-            <span className="text-sm text-zinc-400">7 escalas base · 7 modos griegos</span>
+            <span className="text-sm text-zinc-400">
+              4 categorías · 24 escalas y modos transponibles
+            </span>
           </div>
 
           <div className="space-y-6">
@@ -956,7 +1045,7 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                               : 'bg-[#13151C] hover:bg-[#1B1F2A] border-[#242836] text-zinc-200'
                           }`}
                         >
-                          <span className="text-base font-semibold truncate">
+                          <span className="text-sm sm:text-base font-semibold truncate">
                             {scale.shortName}
                           </span>
                           <span
@@ -969,9 +1058,9 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
                             }`}
                           >
                             {scale.id === 'blues'
-                              ? '★ b5'
+                              ? '★ #4'
                               : scale.modeDegreeLabel
-                                ? scale.modeDegreeLabel.replace('Grado ', '')
+                                ? scale.modeDegreeLabel.replace('Grado ', '').replace(' Menor Melódica', ' MM').replace(' Menor Armónica', ' MA')
                                 : `${scale.intervals.length - 1}n`}
                           </span>
                         </button>
@@ -984,6 +1073,8 @@ export function ScalesFactory({ externalSelection }: ScalesFactoryProps) {
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

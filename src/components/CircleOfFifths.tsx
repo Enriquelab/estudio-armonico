@@ -1,13 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Compass, GitBranch, Play, RotateCw, Square } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Compass,
+  GitBranch,
+  Info,
+  Play,
+  RotateCw,
+  Square,
+} from 'lucide-react';
 import {
   CadenceComplexity,
   CIRCLE_POSITIONS,
   CircleChordItem,
   CircleQuality,
+  FullHarmonicDegreeChord,
+  getCompleteHarmonicField,
   getDiatonicFamily,
   getHarmonicPaths,
   getModeCompassDetail,
+  HarmonicFieldScaleType,
   MODE_BRIGHTNESS_ORDER,
 } from '../music/circle';
 import { BaseLetter, ROOT_OPTIONS, VoicedNote } from '../music/theory';
@@ -30,6 +42,26 @@ const NOTE_DOT_CLASSES: Record<BaseLetter, string> = {
   B: 'bg-[#FF80AB] border-[#FFC1D6]',
 };
 
+const ROOT_BUTTON_CLASSES: Record<BaseLetter, string> = {
+  C: 'bg-[#1565C0] hover:bg-[#1976D2] text-white border-[#64B5F6]',
+  D: 'bg-[#2E7D32] hover:bg-[#388E3C] text-white border-[#66BB6A]',
+  E: 'bg-[#EAB308] hover:bg-[#FACC15] text-[#111318] border-[#FEF08A]',
+  F: 'bg-[#EA580C] hover:bg-[#F97316] text-white border-[#FDBA74]',
+  G: 'bg-[#DC2626] hover:bg-[#EF4444] text-white border-[#FCA5A5]',
+  A: 'bg-[#9333EA] hover:bg-[#A855F7] text-white border-[#D8B4FE]',
+  B: 'bg-[#FF80AB] hover:bg-[#FF94B8] text-[#111318] border-[#FFC1D6]',
+};
+
+const ROOT_BUTTON_SUBTEXT_CLASSES: Record<BaseLetter, string> = {
+  C: 'text-white/85',
+  D: 'text-white/85',
+  E: 'text-[#111318]/80',
+  F: 'text-white/85',
+  G: 'text-white/85',
+  A: 'text-white/85',
+  B: 'text-[#111318]/80',
+};
+
 const HATCH_CLASS: Record<BaseLetter, string> = {
   C: 'accidental-hatch-dark',
   D: 'accidental-hatch-dark',
@@ -43,12 +75,14 @@ const HATCH_CLASS: Record<BaseLetter, string> = {
 export function CircleOfFifths() {
   const [activeView, setActiveView] = useState<CircleStudyView>('clasico');
 
-  // Vista 1: Círculo Clásico
+  // Vista 1: Círculo Clásico + Campo Armónico Completo (7 Grados)
   const [direction, setDirection] = useState<'quintas' | 'cuartas'>('quintas');
   const [selectedIndex, setSelectedIndex] = useState<number>(0); // 0 = Do Mayor / La Menor
   const [selectedQuality, setSelectedQuality] = useState<CircleQuality>('mayor');
-  const [complexity, setComplexity] = useState<CadenceComplexity>('triadas');
+  const [harmonicScaleType, setHarmonicScaleType] = useState<HarmonicFieldScaleType>('mayor');
+  const [complexity, setComplexity] = useState<CadenceComplexity>('septimas');
   const [selectedFamilyChordId, setSelectedFamilyChordId] = useState<string | null>(null);
+  const [selectedHarmonicDegreeIdx, setSelectedHarmonicDegreeIdx] = useState<number | null>(null);
   const [playingCadenceStep, setPlayingCadenceStep] = useState<number | null>(null);
 
   // Vista 2: Brújula de los 7 Modos
@@ -69,6 +103,11 @@ export function CircleOfFifths() {
   const diatonicFamily = useMemo(
     () => getDiatonicFamily(selectedIndex, selectedQuality, complexity),
     [selectedIndex, selectedQuality, complexity]
+  );
+
+  const completeHarmonicField = useMemo(
+    () => getCompleteHarmonicField(selectedIndex, harmonicScaleType, complexity),
+    [selectedIndex, harmonicScaleType, complexity]
   );
 
   const compassDetail = useMemo(
@@ -104,6 +143,13 @@ export function CircleOfFifths() {
     setSelectedIndex(index);
     setSelectedQuality(quality);
     setSelectedFamilyChordId(null);
+    setSelectedHarmonicDegreeIdx(null);
+
+    if (quality === 'mayor') {
+      setHarmonicScaleType('mayor');
+    } else if (harmonicScaleType === 'mayor') {
+      setHarmonicScaleType('menor_natural');
+    }
 
     const fam = getDiatonicFamily(index, quality, complexity);
     const tonic = fam.chords[0];
@@ -115,8 +161,56 @@ export function CircleOfFifths() {
     }
   };
 
+  const handleSelectHarmonicScaleType = (nextScale: HarmonicFieldScaleType) => {
+    stopAllAudio();
+    setSelectedFamilyChordId(null);
+    setSelectedHarmonicDegreeIdx(0);
+
+    // Mantener la misma tónica (ej. Do Mayor <-> Do Menor) sincronizada con el círculo
+    const currentTonicPc =
+      selectedQuality === 'mayor'
+        ? selectedPosition.majorPitchClass
+        : selectedPosition.minorPitchClass;
+
+    let nextIndex = selectedIndex;
+    const nextQuality: CircleQuality = nextScale === 'mayor' ? 'mayor' : 'menor';
+
+    if (nextQuality !== selectedQuality) {
+      const matched = CIRCLE_POSITIONS.find((p) =>
+        nextQuality === 'mayor'
+          ? p.majorPitchClass === currentTonicPc
+          : p.minorPitchClass === currentTonicPc
+      );
+      if (matched) {
+        nextIndex = matched.index;
+      }
+      setSelectedIndex(nextIndex);
+      setSelectedQuality(nextQuality);
+    }
+
+    setHarmonicScaleType(nextScale);
+    const nextField = getCompleteHarmonicField(nextIndex, nextScale, complexity);
+    if (nextField.chords[0]) {
+      void rhodesEngine.playChordBlock(
+        nextField.chords[0].notes.map((n) => n.toneName),
+        1.5
+      );
+    }
+  };
+
+  const handleHarmonicDegreeClick = (chord: FullHarmonicDegreeChord) => {
+    stopAllAudio();
+    setSelectedFamilyChordId(null);
+    setSelectedHarmonicDegreeIdx(chord.degreeIndex);
+    void rhodesEngine.playChordBlock(
+      chord.notes.map((n) => n.toneName),
+      1.65
+    );
+  };
+
   const handleFamilyChordClick = (chord: CircleChordItem) => {
     stopAllAudio();
+    setSelectedHarmonicDegreeIdx(null);
     setSelectedFamilyChordId(chord.id);
     void rhodesEngine.playChordBlock(
       chord.notes.map((n) => n.toneName),
@@ -130,6 +224,7 @@ export function CircleOfFifths() {
       return;
     }
     setSelectedFamilyChordId(null);
+    setSelectedHarmonicDegreeIdx(null);
     void rhodesEngine.playChordSequence(
       diatonicFamily.cadence.map((c) => ({ toneNames: c.notes.map((n) => n.toneName) })),
       920,
@@ -143,6 +238,11 @@ export function CircleOfFifths() {
       ? diatonicFamily.cadence[playingCadenceStep] ?? diatonicFamily.chords[0]
       : diatonicFamily.chords.find((c) => c.id === selectedFamilyChordId) ??
         diatonicFamily.chords[0];
+
+  const activeFullHarmonicChord: FullHarmonicDegreeChord | null =
+    playingCadenceStep === null && selectedHarmonicDegreeIdx !== null
+      ? completeHarmonicField.chords[selectedHarmonicDegreeIdx] ?? null
+      : null;
 
   // --- Manejadores Vista 2 ---
   const handleSelectCompassMode = (scaleId: string, autoPlay = true) => {
@@ -255,6 +355,14 @@ export function CircleOfFifths() {
   const pianoSync: { title: string; subtitle: string; notes: VoicedNote[]; activeMidi: number | null } =
     (() => {
       if (activeView === 'clasico') {
+        if (activeFullHarmonicChord) {
+          return {
+            title: `${activeFullHarmonicChord.symbol} (${activeFullHarmonicChord.roman})`,
+            subtitle: `${completeHarmonicField.tonicSpanish} · ${activeFullHarmonicChord.qualityLabel} · ${activeFullHarmonicChord.formula}`,
+            notes: activeFullHarmonicChord.notes,
+            activeMidi: null,
+          };
+        }
         return {
           title: `${activeClassicChord.symbol} (${activeClassicChord.roman})`,
           subtitle: `${activeClassicChord.roleSpanish} · ${activeClassicChord.formula}`,
@@ -569,6 +677,183 @@ export function CircleOfFifths() {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== CAMPO ARMÓNICO COMPLETO (7 GRADOS) ==================== */}
+      {activeView === 'clasico' && (
+        <section
+          aria-label="Campo Armónico Completo de 7 Grados"
+          className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-7 space-y-5"
+        >
+          {/* Encabezado + Selector de Escala + Interruptor 3 notas / 4 notas */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#1F2330]">
+            <div className="space-y-1">
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                Campo Armónico Completo (7 Grados)
+              </h2>
+              <p className="text-sm text-zinc-400">
+                <strong className="text-zinc-200">{completeHarmonicField.tonicSpanish}</strong>
+                <span aria-hidden="true"> · </span>
+                <span>
+                  {complexity === 'triadas'
+                    ? 'Acordes de 3 notas (Tríadas)'
+                    : 'Acordes de 4 notas (Séptimas)'}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span>Haz clic en cada grado para escucharlo en el piano Rhodes</span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Selector de Escala: Mayor, Menor Natural, Menor Armónica */}
+              <div
+                role="group"
+                aria-label="Escala del campo armónico"
+                className="inline-flex flex-wrap items-center p-1 rounded-xl bg-[#0B0C10] border border-[#252A38] gap-1"
+              >
+                {(
+                  [
+                    { id: 'mayor', label: 'Mayor' },
+                    { id: 'menor_natural', label: 'Menor Natural' },
+                    { id: 'menor_armonica', label: 'Menor Armónica' },
+                  ] as const
+                ).map((item) => {
+                  const isActive = harmonicScaleType === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectHarmonicScaleType(item.id)}
+                      aria-pressed={isActive}
+                      className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                        isActive
+                          ? 'bg-[#1F2536] text-white border border-[#E5A93B]/60'
+                          : 'text-zinc-400 hover:text-zinc-100 border border-transparent'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selector rápido: Tríadas (3 notas) vs 4 Partes / Séptimas (4 notas) */}
+              <div
+                role="group"
+                aria-label="Formato de voces del campo armónico"
+                className="inline-flex items-center p-1 rounded-xl bg-[#0B0C10] border border-[#252A38] gap-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComplexity('triadas');
+                    if (selectedHarmonicDegreeIdx !== null) {
+                      const updated = getCompleteHarmonicField(
+                        selectedIndex,
+                        harmonicScaleType,
+                        'triadas'
+                      ).chords[selectedHarmonicDegreeIdx];
+                      if (updated) {
+                        void rhodesEngine.playChordBlock(
+                          updated.notes.map((n) => n.toneName),
+                          1.6
+                        );
+                      }
+                    }
+                  }}
+                  aria-pressed={complexity === 'triadas'}
+                  className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                    complexity === 'triadas'
+                      ? 'bg-[#E5A93B] text-[#0B0C10]'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  Tríadas (3 notas)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComplexity('septimas');
+                    if (selectedHarmonicDegreeIdx !== null) {
+                      const updated = getCompleteHarmonicField(
+                        selectedIndex,
+                        harmonicScaleType,
+                        'septimas'
+                      ).chords[selectedHarmonicDegreeIdx];
+                      if (updated) {
+                        void rhodesEngine.playChordBlock(
+                          updated.notes.map((n) => n.toneName),
+                          1.6
+                        );
+                      }
+                    }
+                  }}
+                  aria-pressed={complexity === 'septimas'}
+                  className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                    complexity === 'septimas'
+                      ? 'bg-[#E5A93B] text-[#0B0C10]'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  4 Partes / Séptimas (4 notas)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Cuadrícula Responsiva de los 7 Grados (1 sola fila en escritorio, adaptable en celular) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            {completeHarmonicField.chords.map((chord) => {
+              const isSelected = activeFullHarmonicChord?.id === chord.id;
+              return (
+                <button
+                  key={chord.id}
+                  type="button"
+                  onClick={() => handleHarmonicDegreeClick(chord)}
+                  aria-pressed={isSelected}
+                  className={`relative rounded-xl border-2 px-3 py-3.5 text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93B] flex flex-col justify-between min-h-[104px] ${
+                    ROOT_BUTTON_CLASSES[chord.rootBaseLetter]
+                  } ${chord.rootIsAccidental ? HATCH_CLASS[chord.rootBaseLetter] : ''} ${
+                    isSelected
+                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#13151C] -translate-y-0.5 shadow-lg'
+                      : 'opacity-95 hover:opacity-100 hover:-translate-y-0.5'
+                  }`}
+                >
+                  <div
+                    className={`text-xs font-mono font-bold tracking-tight ${
+                      ROOT_BUTTON_SUBTEXT_CLASSES[chord.rootBaseLetter]
+                    }`}
+                  >
+                    {chord.roman}
+                  </div>
+
+                  <div className="text-lg sm:text-xl font-extrabold tracking-tight leading-tight mt-1 break-words">
+                    {chord.symbol}
+                  </div>
+
+                  <div
+                    className={`text-[11px] font-medium leading-tight mt-1.5 ${
+                      ROOT_BUTTON_SUBTEXT_CLASSES[chord.rootBaseLetter]
+                    }`}
+                  >
+                    {chord.qualityLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Nota Pedagógica */}
+          <div className="rounded-lg bg-[#0F1117] border border-[#232838] p-4 flex items-start gap-3">
+            <Info className="w-5 h-5 text-[#E5A93B] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1 text-sm leading-relaxed">
+              <div className="font-semibold text-white">Nota Pedagógica</div>
+              <p className="text-zinc-300">
+                El diagrama circular de arriba resalta los <strong className="text-white">6 acordes estables contiguos</strong> de la tonalidad (tónica, subdominante, dominante y sus relativos mayores o menores), porque comparten la misma armadura y se conectan por quintas justas. En cambio, los acordes <strong className="text-white">disminuidos o aumentados</strong> —como el <span className="font-mono text-[#E5A93B]">vii°</span> (<span className="font-mono text-[#E5A93B]">viim7b5</span> / <span className="font-mono text-[#E5A93B]">viidim7</span>), el <span className="font-mono text-[#E5A93B]">ii°</span> o el <span className="font-mono text-[#E5A93B]">III+</span> (<span className="font-mono text-[#E5A93B]">IIIMaj7#5</span>)— no tienen quinta justa y quedan fuera de ese bloque de 6 vecinos, pero aparecen aquí arriba para completar los <strong className="text-white">7 grados reales</strong> de la escala.
+              </p>
             </div>
           </div>
         </section>

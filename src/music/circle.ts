@@ -442,6 +442,479 @@ export function getDiatonicFamily(
   };
 }
 
+export type HarmonicFieldScaleType = 'mayor' | 'menor_natural' | 'menor_armonica';
+
+export interface FullHarmonicDegreeChord {
+  id: string;
+  degreeIndex: number; // 0..6
+  roman: string;
+  symbol: string;
+  rootSymbol: string;
+  rootBaseLetter: BaseLetter;
+  rootIsAccidental: boolean;
+  qualityLabel: string;
+  isUnstableOutsideCircle: boolean;
+  formula: string;
+  notes: VoicedNote[];
+}
+
+export interface CompleteHarmonicFieldResult {
+  tonicSymbol: string;
+  tonicSpanish: string;
+  scaleType: HarmonicFieldScaleType;
+  scaleLabel: string;
+  complexity: CadenceComplexity;
+  chords: FullHarmonicDegreeChord[];
+}
+
+const LETTERS_CYCLE: BaseLetter[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const NATURAL_PC_BY_LETTER: Record<BaseLetter, number> = {
+  C: 0,
+  D: 2,
+  E: 4,
+  F: 5,
+  G: 7,
+  A: 9,
+  B: 11,
+};
+const SHARP_NAMES_LOCAL = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_NAMES_LOCAL = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+function spellDiatonicRoot(
+  targetPc: number,
+  expectedLetter: BaseLetter,
+  preferFlats: boolean
+): { rootSymbol: string; baseLetter: BaseLetter; isAccidental: boolean } {
+  const natPc = NATURAL_PC_BY_LETTER[expectedLetter];
+  const diff = (targetPc - natPc + 12) % 12;
+
+  if (diff === 0) {
+    return { rootSymbol: expectedLetter, baseLetter: expectedLetter, isAccidental: false };
+  }
+  if (diff === 1) {
+    // Avoid awkward E# / B# when natural F / C is clearer for students unless strictly needed
+    if (expectedLetter === 'E' || expectedLetter === 'B') {
+      const naturalFallback = SHARP_NAMES_LOCAL[targetPc];
+      return {
+        rootSymbol: naturalFallback,
+        baseLetter: naturalFallback[0] as BaseLetter,
+        isAccidental: false,
+      };
+    }
+    return { rootSymbol: `${expectedLetter}#`, baseLetter: expectedLetter, isAccidental: true };
+  }
+  if (diff === 11) {
+    if (expectedLetter === 'F' || expectedLetter === 'C') {
+      const naturalFallback = FLAT_NAMES_LOCAL[targetPc];
+      return {
+        rootSymbol: naturalFallback,
+        baseLetter: naturalFallback[0] as BaseLetter,
+        isAccidental: false,
+      };
+    }
+    return { rootSymbol: `${expectedLetter}b`, baseLetter: expectedLetter, isAccidental: true };
+  }
+
+  // Fallback for rare double-accidental keys (e.g. F## in G# harmonic minor -> G)
+  const fallback = preferFlats ? FLAT_NAMES_LOCAL[targetPc] : SHARP_NAMES_LOCAL[targetPc];
+  return {
+    rootSymbol: fallback,
+    baseLetter: fallback[0] as BaseLetter,
+    isAccidental: fallback.includes('#') || fallback.includes('b'),
+  };
+}
+
+interface DegreeRecipe {
+  scaleOffset: number;
+  romanTriad: string;
+  romanSeventh: string;
+  suffixTriad: string;
+  suffixSeventh: string;
+  intervalsTriad: number[];
+  intervalsSeventh: number[];
+  degreesTriad: string[];
+  degreesSeventh: string[];
+  qualityTriad: string;
+  qualitySeventh: string;
+  isUnstableOutsideCircle: boolean;
+}
+
+const HARMONIC_FIELD_RECIPES: Record<
+  HarmonicFieldScaleType,
+  { label: string; degrees: DegreeRecipe[] }
+> = {
+  mayor: {
+    label: 'Mayor',
+    degrees: [
+      {
+        scaleOffset: 0,
+        romanTriad: 'I',
+        romanSeventh: 'IMaj7',
+        suffixTriad: '',
+        suffixSeventh: 'Maj7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 11],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', '7'],
+        qualityTriad: 'Tónica Mayor',
+        qualitySeventh: 'Mayor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 2,
+        romanTriad: 'ii',
+        romanSeventh: 'iim7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Subdominante menor',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 4,
+        romanTriad: 'iii',
+        romanSeventh: 'iiim7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Mediante menor',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 5,
+        romanTriad: 'IV',
+        romanSeventh: 'IVMaj7',
+        suffixTriad: '',
+        suffixSeventh: 'Maj7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 11],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', '7'],
+        qualityTriad: 'Subdominante',
+        qualitySeventh: 'Mayor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 7,
+        romanTriad: 'V',
+        romanSeventh: 'V7',
+        suffixTriad: '',
+        suffixSeventh: '7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 10],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', 'b7'],
+        qualityTriad: 'Dominante',
+        qualitySeventh: 'Dominante 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 9,
+        romanTriad: 'vi',
+        romanSeventh: 'vim7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Relativo menor',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 11,
+        romanTriad: 'vii°',
+        romanSeventh: 'viim7b5',
+        suffixTriad: '°',
+        suffixSeventh: 'm7b5',
+        intervalsTriad: [0, 3, 6],
+        intervalsSeventh: [0, 3, 6, 10],
+        degreesTriad: ['1', 'b3', 'b5'],
+        degreesSeventh: ['1', 'b3', 'b5', 'b7'],
+        qualityTriad: 'Disminuido',
+        qualitySeventh: 'Semidisminuido',
+        isUnstableOutsideCircle: true,
+      },
+    ],
+  },
+  menor_natural: {
+    label: 'Menor Natural',
+    degrees: [
+      {
+        scaleOffset: 0,
+        romanTriad: 'i',
+        romanSeventh: 'im7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Tónica menor',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 2,
+        romanTriad: 'ii°',
+        romanSeventh: 'iim7b5',
+        suffixTriad: '°',
+        suffixSeventh: 'm7b5',
+        intervalsTriad: [0, 3, 6],
+        intervalsSeventh: [0, 3, 6, 10],
+        degreesTriad: ['1', 'b3', 'b5'],
+        degreesSeventh: ['1', 'b3', 'b5', 'b7'],
+        qualityTriad: 'Disminuido',
+        qualitySeventh: 'Semidisminuido',
+        isUnstableOutsideCircle: true,
+      },
+      {
+        scaleOffset: 3,
+        romanTriad: 'III',
+        romanSeventh: 'IIIMaj7',
+        suffixTriad: '',
+        suffixSeventh: 'Maj7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 11],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', '7'],
+        qualityTriad: 'Relativo Mayor',
+        qualitySeventh: 'Mayor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 5,
+        romanTriad: 'iv',
+        romanSeventh: 'ivm7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Subdominante',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 7,
+        romanTriad: 'v',
+        romanSeventh: 'vm7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Dominante menor',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 8,
+        romanTriad: 'VI',
+        romanSeventh: 'VIMaj7',
+        suffixTriad: '',
+        suffixSeventh: 'Maj7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 11],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', '7'],
+        qualityTriad: 'Submediante',
+        qualitySeventh: 'Mayor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 10,
+        romanTriad: 'VII',
+        romanSeventh: 'VII7',
+        suffixTriad: '',
+        suffixSeventh: '7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 10],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', 'b7'],
+        qualityTriad: 'Subtónica',
+        qualitySeventh: 'Dominante 7',
+        isUnstableOutsideCircle: false,
+      },
+    ],
+  },
+  menor_armonica: {
+    label: 'Menor Armónica',
+    degrees: [
+      {
+        scaleOffset: 0,
+        romanTriad: 'i',
+        romanSeventh: 'imMaj7',
+        suffixTriad: 'm',
+        suffixSeventh: 'mMaj7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 11],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', '7'],
+        qualityTriad: 'Tónica menor',
+        qualitySeventh: 'Menor Maj7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 2,
+        romanTriad: 'ii°',
+        romanSeventh: 'iim7b5',
+        suffixTriad: '°',
+        suffixSeventh: 'm7b5',
+        intervalsTriad: [0, 3, 6],
+        intervalsSeventh: [0, 3, 6, 10],
+        degreesTriad: ['1', 'b3', 'b5'],
+        degreesSeventh: ['1', 'b3', 'b5', 'b7'],
+        qualityTriad: 'Disminuido',
+        qualitySeventh: 'Semidisminuido',
+        isUnstableOutsideCircle: true,
+      },
+      {
+        scaleOffset: 3,
+        romanTriad: 'III+',
+        romanSeventh: 'IIIMaj7#5',
+        suffixTriad: '+',
+        suffixSeventh: 'Maj7#5',
+        intervalsTriad: [0, 4, 8],
+        intervalsSeventh: [0, 4, 8, 11],
+        degreesTriad: ['1', '3', '#5'],
+        degreesSeventh: ['1', '3', '#5', '7'],
+        qualityTriad: 'Aumentado',
+        qualitySeventh: 'Mayor 7 (#5)',
+        isUnstableOutsideCircle: true,
+      },
+      {
+        scaleOffset: 5,
+        romanTriad: 'iv',
+        romanSeventh: 'ivm7',
+        suffixTriad: 'm',
+        suffixSeventh: 'm7',
+        intervalsTriad: [0, 3, 7],
+        intervalsSeventh: [0, 3, 7, 10],
+        degreesTriad: ['1', 'b3', '5'],
+        degreesSeventh: ['1', 'b3', '5', 'b7'],
+        qualityTriad: 'Subdominante',
+        qualitySeventh: 'Menor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 7,
+        romanTriad: 'V',
+        romanSeventh: 'V7',
+        suffixTriad: '',
+        suffixSeventh: '7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 10],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', 'b7'],
+        qualityTriad: 'Dominante Mayor',
+        qualitySeventh: 'Dominante 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 8,
+        romanTriad: 'VI',
+        romanSeventh: 'VIMaj7',
+        suffixTriad: '',
+        suffixSeventh: 'Maj7',
+        intervalsTriad: [0, 4, 7],
+        intervalsSeventh: [0, 4, 7, 11],
+        degreesTriad: ['1', '3', '5'],
+        degreesSeventh: ['1', '3', '5', '7'],
+        qualityTriad: 'Submediante',
+        qualitySeventh: 'Mayor 7',
+        isUnstableOutsideCircle: false,
+      },
+      {
+        scaleOffset: 11,
+        romanTriad: 'vii°',
+        romanSeventh: 'viidim7',
+        suffixTriad: '°',
+        suffixSeventh: 'dim7',
+        intervalsTriad: [0, 3, 6],
+        intervalsSeventh: [0, 3, 6, 9],
+        degreesTriad: ['1', 'b3', 'b5'],
+        degreesSeventh: ['1', 'b3', 'b5', 'bb7'],
+        qualityTriad: 'Disminuido',
+        qualitySeventh: 'Disminuido 7',
+        isUnstableOutsideCircle: true,
+      },
+    ],
+  },
+};
+
+export function getCompleteHarmonicField(
+  circleIndex: number,
+  scaleType: HarmonicFieldScaleType,
+  complexity: CadenceComplexity
+): CompleteHarmonicFieldResult {
+  const pos = CIRCLE_POSITIONS[circleIndex];
+  const isMajor = scaleType === 'mayor';
+  const tonicPc = isMajor ? pos.majorPitchClass : pos.minorPitchClass;
+  const tonicRootSymbol = isMajor ? pos.majorRootSymbol : pos.minorRootSymbol;
+  const tonicBaseLetter = isMajor ? pos.majorBaseLetter : pos.minorBaseLetter;
+  const tonicSpanishBase = isMajor
+    ? pos.majorSpanish.replace(' Mayor', '')
+    : pos.minorSpanish.replace(' Menor', '');
+
+  const recipe = HARMONIC_FIELD_RECIPES[scaleType];
+  const isSeventh = complexity === 'septimas';
+  const startLetterIdx = LETTERS_CYCLE.indexOf(tonicBaseLetter);
+
+  const chords: FullHarmonicDegreeChord[] = recipe.degrees.map((deg, idx) => {
+    const degreePc = (tonicPc + deg.scaleOffset) % 12;
+    const expectedLetter = LETTERS_CYCLE[(startLetterIdx + idx) % 7];
+    const spelled =
+      idx === 0
+        ? {
+            rootSymbol: tonicRootSymbol,
+            baseLetter: tonicBaseLetter,
+            isAccidental: tonicRootSymbol.includes('#') || tonicRootSymbol.includes('b'),
+          }
+        : spellDiatonicRoot(degreePc, expectedLetter, pos.preferFlats);
+
+    const intervals = isSeventh ? deg.intervalsSeventh : deg.intervalsTriad;
+    const degrees = isSeventh ? deg.degreesSeventh : deg.degreesTriad;
+    const suffix = isSeventh ? deg.suffixSeventh : deg.suffixTriad;
+    const roman = isSeventh ? deg.romanSeventh : deg.romanTriad;
+    const qualityLabel = isSeventh ? deg.qualitySeventh : deg.qualityTriad;
+
+    return {
+      id: `hf-${circleIndex}-${scaleType}-${complexity}-${idx}`,
+      degreeIndex: idx,
+      roman,
+      symbol: `${spelled.rootSymbol}${suffix}`,
+      rootSymbol: spelled.rootSymbol,
+      rootBaseLetter: spelled.baseLetter,
+      rootIsAccidental: spelled.isAccidental,
+      qualityLabel,
+      isUnstableOutsideCircle: deg.isUnstableOutsideCircle,
+      formula: degrees.join(' - '),
+      notes: buildChordNotes(degreePc, spelled.rootSymbol, intervals, degrees, pos.preferFlats),
+    };
+  });
+
+  return {
+    tonicSymbol: isMajor ? pos.majorLabel : pos.minorLabel,
+    tonicSpanish: `${tonicSpanishBase} ${recipe.label}`,
+    scaleType,
+    scaleLabel: recipe.label,
+    complexity,
+    chords,
+  };
+}
+
 export interface ModeBrightnessStep {
   scaleId: string;
   name: string;

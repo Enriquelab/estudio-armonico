@@ -38,12 +38,17 @@ export function StyleMixer({
   onMasterBpmChange,
 }: StyleMixerProps) {
   const [selectedStyleId, setSelectedStyleId] = useState<StyleId>('salsa');
+  const [activeProgressionIndex, setActiveProgressionIndex] = useState<number>(0);
   const [activeBarIndex, setActiveBarIndex] = useState<number>(0);
   const [activeBeatIndex, setActiveBeatIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
   const preset = STYLE_PRESETS.find((s) => s.id === selectedStyleId) ?? STYLE_PRESETS[0];
-  const currentMeasure = preset.measures[activeBarIndex] ?? preset.measures[0];
+  const activeProgression = preset.typicalProgressions?.[activeProgressionIndex] ?? null;
+  const activeMeasures = activeProgression ? activeProgression.measures : preset.measures;
+  const activeKeyLabel = activeProgression ? activeProgression.keyLabel : preset.keyLabel;
+  const safeBarIndex = Math.min(activeBarIndex, activeMeasures.length - 1);
+  const currentMeasure = activeMeasures[safeBarIndex] ?? activeMeasures[0];
 
   // Detener el bucle limpiamente al salir del Modo 2
   useEffect(() => {
@@ -61,28 +66,70 @@ export function StyleMixer({
 
   const handleSelectStyle = (nextId: StyleId) => {
     const nextPreset = STYLE_PRESETS.find((s) => s.id === nextId) ?? STYLE_PRESETS[0];
-    const barCountChanged = nextPreset.measures.length !== preset.measures.length;
+    const nextMeasures = nextPreset.typicalProgressions?.[0]?.measures ?? nextPreset.measures;
+    const barCountChanged = nextMeasures.length !== activeMeasures.length;
     setSelectedStyleId(nextId);
+    setActiveProgressionIndex(0);
     setActiveBarIndex(0);
     setActiveBeatIndex(0);
     onMasterBpmChange(nextPreset.defaultBpm);
 
     if (isPlaying) {
+      const nextConfig = {
+        groovePattern: nextPreset.groovePattern,
+        measures: nextMeasures.map((m) => ({
+          toneNames: m.notes.map((n) => n.toneName),
+        })),
+      };
       if (barCountChanged) {
-        void rhodesEngine.startStyleLoop(nextPreset, nextPreset.defaultBpm, {
+        void rhodesEngine.startProgressionLoop(nextConfig, nextPreset.defaultBpm, {
           onStep: (barIdx, beatIdx) => {
             setActiveBarIndex(barIdx);
             setActiveBeatIndex(beatIdx);
           },
         });
       } else {
-        rhodesEngine.updateLoopStyle(nextPreset);
+        rhodesEngine.updateProgressionLoop(nextConfig);
         rhodesEngine.updateLoopBpm(nextPreset.defaultBpm);
       }
     } else {
       void rhodesEngine.playChordBlock(
-        nextPreset.measures[0].notes.map((n) => n.toneName),
+        nextMeasures[0].notes.map((n) => n.toneName),
         1.5
+      );
+    }
+  };
+
+  const handleSelectProgression = (nextIdx: number) => {
+    const variants = preset.typicalProgressions;
+    if (!variants || !variants[nextIdx]) return;
+    const nextVariant = variants[nextIdx];
+    const barCountChanged = nextVariant.measures.length !== activeMeasures.length;
+    setActiveProgressionIndex(nextIdx);
+    setActiveBarIndex(0);
+    setActiveBeatIndex(0);
+
+    if (isPlaying) {
+      const nextConfig = {
+        groovePattern: preset.groovePattern,
+        measures: nextVariant.measures.map((m) => ({
+          toneNames: m.notes.map((n) => n.toneName),
+        })),
+      };
+      if (barCountChanged) {
+        void rhodesEngine.startProgressionLoop(nextConfig, masterBpm, {
+          onStep: (barIdx, beatIdx) => {
+            setActiveBarIndex(barIdx);
+            setActiveBeatIndex(beatIdx);
+          },
+        });
+      } else {
+        rhodesEngine.updateProgressionLoop(nextConfig);
+      }
+    } else {
+      void rhodesEngine.playChordBlock(
+        nextVariant.measures[0].notes.map((n) => n.toneName),
+        1.6
       );
     }
   };
@@ -98,12 +145,21 @@ export function StyleMixer({
     setIsPlaying(true);
     setActiveBarIndex(0);
     setActiveBeatIndex(0);
-    await rhodesEngine.startStyleLoop(preset, masterBpm, {
-      onStep: (barIdx, beatIdx) => {
-        setActiveBarIndex(barIdx);
-        setActiveBeatIndex(beatIdx);
+    await rhodesEngine.startProgressionLoop(
+      {
+        groovePattern: preset.groovePattern,
+        measures: activeMeasures.map((m) => ({
+          toneNames: m.notes.map((n) => n.toneName),
+        })),
       },
-    });
+      masterBpm,
+      {
+        onStep: (barIdx, beatIdx) => {
+          setActiveBarIndex(barIdx);
+          setActiveBeatIndex(beatIdx);
+        },
+      }
+    );
   };
 
   const handleBpmChange = (nextBpm: number) => {
@@ -116,11 +172,13 @@ export function StyleMixer({
   const handleMeasureClick = (barIdx: number) => {
     setActiveBarIndex(barIdx);
     if (!isPlaying) {
-      const measure = preset.measures[barIdx];
-      void rhodesEngine.playChordBlock(
-        measure.notes.map((n) => n.toneName),
-        1.65
-      );
+      const measure = activeMeasures[barIdx];
+      if (measure) {
+        void rhodesEngine.playChordBlock(
+          measure.notes.map((n) => n.toneName),
+          1.65
+        );
+      }
     }
   };
 
@@ -132,7 +190,7 @@ export function StyleMixer({
 
   return (
     <div className="space-y-8">
-      {/* Selector de Estilos (8 géneros en 2 filas equilibradas de 4) */}
+      {/* Selector de Estilos (10 géneros en 2 filas equilibradas de 5 en escritorio) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
@@ -143,7 +201,7 @@ export function StyleMixer({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {STYLE_PRESETS.map((style) => {
             const isSelected = style.id === selectedStyleId;
             return (
@@ -207,9 +265,11 @@ export function StyleMixer({
 
             <div className="space-y-0.5">
               <div className="text-base font-semibold text-white">
-                {preset.name} · {preset.keyLabel}
+                {preset.name} · {activeKeyLabel}
               </div>
-              <div className="text-sm text-zinc-400">{preset.subtitle}</div>
+              <div className="text-sm text-zinc-400">
+                {activeProgression ? activeProgression.label : preset.subtitle}
+              </div>
             </div>
           </div>
 
@@ -255,11 +315,70 @@ export function StyleMixer({
           </div>
         </div>
 
+        {/* Botones Interactivos de Progresiones Típicas (ej. Bolero Clásico y Filin) */}
+        {preset.typicalProgressions && preset.typicalProgressions.length > 0 && (
+          <div className="space-y-3 pb-5 border-b border-[#1F2330]">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-zinc-200">
+                Progresiones Típicas · {preset.name}
+              </h2>
+              <span className="text-xs sm:text-sm text-zinc-400">
+                Elige una progresión para escucharla en el Rhodes y verla en colores
+              </span>
+            </div>
+
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"
+              role="group"
+              aria-label={`Progresiones típicas de ${preset.name}`}
+            >
+              {preset.typicalProgressions.map((variant, idx) => {
+                const isSelected = idx === activeProgressionIndex;
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    onClick={() => handleSelectProgression(idx)}
+                    aria-pressed={isSelected}
+                    className={`p-3.5 rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] space-y-1 ${
+                      isSelected
+                        ? 'bg-[#1D2230] border-[#E5A93B] text-white'
+                        : 'bg-[#0F1117] hover:bg-[#171A24] border-[#232734] text-zinc-200'
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={`text-sm font-bold leading-snug ${
+                          isSelected ? 'text-[#E5A93B]' : 'text-white'
+                        }`}
+                      >
+                        {variant.label}
+                      </span>
+                      <span className="text-[11px] font-mono text-zinc-500 shrink-0">
+                        {variant.keyLabel}
+                      </span>
+                    </div>
+                    <div className="text-xs font-mono text-zinc-300 tabular-nums">
+                      {variant.romanSummary}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeProgression && (
+              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                {activeProgression.description}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Cuadrícula Interactiva de Compases (4 o 12 compases) */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold text-zinc-200">
-              Progresión de {preset.measures.length} Compases
+              Progresión de {activeMeasures.length} Compases
             </h2>
             <span className="text-sm text-zinc-400">
               Haz clic en cualquier compás para escucharlo e inspeccionar sus notas
@@ -267,11 +386,11 @@ export function StyleMixer({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {preset.measures.map((measure, idx) => {
-              const isCurrent = idx === activeBarIndex;
+            {activeMeasures.map((measure, idx) => {
+              const isCurrent = idx === safeBarIndex;
               return (
                 <button
-                  key={`${preset.id}-bar-${measure.bar}`}
+                  key={`${preset.id}-${activeProgression?.id ?? 'base'}-bar-${measure.bar}`}
                   type="button"
                   onClick={() => handleMeasureClick(idx)}
                   aria-pressed={isCurrent}

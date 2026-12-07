@@ -7,7 +7,11 @@ import {
   VoicedNote,
 } from './theory';
 
-export type ScaleCategory = 'esenciales' | 'modos';
+export type ScaleCategory =
+  | 'esenciales'
+  | 'modos'
+  | 'jazz-avanzado'
+  | 'pentatonicas-simetricas';
 export type StepCode = 'T' | 'S' | 'T+S';
 export type HarmonicFunctionType = 'tonica' | 'subdominante' | 'dominante';
 
@@ -80,8 +84,10 @@ export interface ScaleDefinition {
 }
 
 export const SCALE_CATEGORIES: { id: ScaleCategory; label: string }[] = [
-  { id: 'esenciales', label: 'Escalas Base' },
-  { id: 'modos', label: 'Los 7 Modos Griegos' },
+  { id: 'esenciales', label: 'Fundamentales (4)' },
+  { id: 'modos', label: 'Modos Griegos (7)' },
+  { id: 'jazz-avanzado', label: 'Jazz Avanzado (7)' },
+  { id: 'pentatonicas-simetricas', label: 'Pentatónicas, Blues y Simétricas (6)' },
 ];
 
 export const SCALES: ScaleDefinition[] = [
@@ -143,41 +149,80 @@ export const SCALES: ScaleDefinition[] = [
     id: 'pentatonica-mayor',
     name: 'Pentatónica Mayor',
     shortName: 'Pentatónica Mayor',
-    category: 'esenciales',
+    category: 'pentatonicas-simetricas',
     intervals: [0, 2, 4, 7, 9, 12],
     degrees: ['1', '2', '3', '5', '6', '8'],
     moodTitle: 'Abierta, cantable y sin disonancias',
     moodDescription:
-      'Al eliminar los semitonos (4ª y 7ª), cualquier combinación de notas suena melodiosa, cálida y fácil de cantar.',
+      'Fórmula 1 - 2 - 3 - 5 - 6. Al eliminar los semitonos (4ª y 7ª), cualquier frase suena melodiosa, cálida y limpia sobre acordes mayores.',
     characteristicNote: 'Saltos amplios de tono y medio (T+S) con 6ª mayor dulce',
-    musicalExamples: 'Góspel alegre, música popular, folclore y melodías pegajosas.',
+    musicalExamples: 'Pop, country, góspel, melodías abiertas y solos sobre acordes mayores (Maj7, 6/9).',
   },
   {
     id: 'pentatonica-menor',
     name: 'Pentatónica Menor',
     shortName: 'Pentatónica Menor',
-    category: 'esenciales',
+    category: 'pentatonicas-simetricas',
     intervals: [0, 3, 5, 7, 10, 12],
     degrees: ['1', 'b3', '4', '5', 'b7', '8'],
-    moodTitle: 'Directa, poderosa y lista para improvisar',
+    moodTitle: 'Directa, expresiva y versátil en jazz',
     moodDescription:
-      'La herramienta reina de los solos modernos: cinco notas llenas de fuerza expresiva y prácticamente imposibles de sonar mal.',
-    characteristicNote: 'Salto inicial de T+S (1 → b3) y 7ª menor con empuje',
-    musicalExamples: 'Rock, funk, soul, blues y solos de guitarra o teclado.',
+      'Fórmula 1 - b3 - 4 - 5 - b7. Herramienta esencial del rock y blues, y clave para superposición estilo Chick Corea (ej. tocar Dm pentatónica sobre Cm7 para sacar 9ª, 11ª y 13ª).',
+    characteristicNote: 'Salto inicial 1 → b3 y superposición un tono arriba sobre m7 (9ª, 11ª, 13ª)',
+    musicalExamples: 'Rock, blues, funk y jazz fusión (superposición estilo Chick Corea sobre acordes menores).',
   },
   {
     id: 'blues',
     name: 'Escala de Blues',
     shortName: 'Blues',
-    category: 'esenciales',
+    category: 'pentatonicas-simetricas',
     intervals: [0, 3, 5, 6, 7, 10, 12],
-    degrees: ['1', 'b3', '4', 'b5', '5', 'b7', '8'],
+    degrees: ['1', 'b3', '4', '#4', '5', 'b7', '8'],
     blueNoteIndex: 3,
-    moodTitle: 'Alma, melancolía y actitud',
+    moodTitle: 'Alma, garra y expresividad',
     moodDescription:
-      'Parte de la pentatónica menor y agrega la mágica Nota Azul (b5), un paso cromático lleno de garra y sentimiento.',
-    characteristicNote: 'Nota Azul (b5) — el puente expresivo entre la 4ª y la 5ª',
-    musicalExamples: 'Blues lento, jazz-blues, rock clásico, góspel y funk.',
+      'Fórmula 1 - b3 - 4 - #4 - 5 - b7. Parte de la pentatónica menor y resalta la célebre "blue note" (#4) como puente cromático lleno de sentimiento.',
+    characteristicNote: 'Blue Note (#4) — roce expresivo entre la 4ª y la 5ª',
+    musicalExamples: 'Blues, jazz-blues, rock clásico, góspel y funk.',
+  },
+  {
+    id: 'disminuida-ts',
+    name: 'Disminuida Tono-Semitono',
+    shortName: 'Disminuida T-S',
+    category: 'pentatonicas-simetricas',
+    intervals: [0, 2, 3, 5, 6, 8, 9, 11, 12],
+    degrees: ['1', '2', 'b3', '4', 'b5', 'b6', '6', '7', '8'],
+    moodTitle: 'Simétrica, elegante y cromática (8 notas)',
+    moodDescription:
+      'Fórmula 1 - 2 - b3 - 4 - b5 - b6 - 6 - 7. Alterna Tono y Semitono de forma exacta sobre acordes disminuidos de paso (°7), añadiendo tensiones limpias un tono arriba de cada voz.',
+    characteristicNote: 'Simetría T–S sobre el arpegio °7 (solo existen 3 escalas disminuidas únicas)',
+    musicalExamples: 'Acordes disminuidos de paso (°7) en bolero (#I°7 en Sabor a Mí), jazz y góspel.',
+  },
+  {
+    id: 'disminuida-st',
+    name: 'Disminuida Semitono-Tono',
+    shortName: 'Disminuida S-T',
+    category: 'pentatonicas-simetricas',
+    intervals: [0, 1, 3, 4, 6, 7, 9, 10, 12],
+    degrees: ['1', 'b2', '#2', '3', '#4', '5', '6', 'b7', '8'],
+    moodTitle: 'Tensión dominante brillante de jazz avanzado',
+    moodDescription:
+      'Fórmula 1 - b2 - #2 - 3 - #4 - 5 - 6 - b7. Reúne las cuatro grandes tensiones dominantes (b9, #9, #11 y 13) dentro de un patrón simétrico irresistible.',
+    characteristicNote: 'Combina b9, #9, #11 y 13 sobre el acorde dominante 7',
+    musicalExamples: 'Dominantes con tensión (7b9, #9, #11, 13) en jazz avanzado, bebop y fusión.',
+  },
+  {
+    id: 'tonos-enteros',
+    name: 'Tonos Enteros',
+    shortName: 'Tonos Enteros',
+    category: 'pentatonicas-simetricas',
+    intervals: [0, 2, 4, 6, 8, 10, 12],
+    degrees: ['1', '2', '3', '#4', '#5', 'b7', '8'],
+    moodTitle: 'Etérea, onírica y sin gravedad tonal',
+    moodDescription:
+      'Fórmula 1 - 2 - 3 - #4 - #5 - b7. Formada únicamente por tonos enteros (6 notas simétricas): borra la sensación de reposo para flotar con misterio.',
+    characteristicNote: 'Solo tonos enteros (#4 y #5) — existen únicamente 2 escalas en todo el piano',
+    musicalExamples: 'Dominantes aumentados (7#5), jazz impresionista (Monk, Debussy) y cine de ensueño o misterio.',
   },
 
   // Los 7 Modos Griegos
@@ -279,6 +324,106 @@ export const SCALES: ScaleDefinition[] = [
     characteristicNote: 'b2 y b5 (tritono directo desde la nota raíz)',
     musicalExamples: 'Bandas sonoras de suspenso, jazz sobre acordes m7b5 y metal técnico.',
   },
+
+  // Jazz Avanzado (Modos de Menor Melódica y Menor Armónica)
+  {
+    id: 'lidio-aumentado',
+    name: 'Lidio Aumentado',
+    shortName: 'Lidio Aumentado',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'III Menor Melódica',
+    intervals: [0, 2, 4, 6, 8, 9, 11, 12],
+    degrees: ['1', '2', '3', '#4', '#5', '6', '7', '8'],
+    moodTitle: 'Etéreo, onírico y cinematográfico',
+    moodDescription:
+      'Tercer modo de la Menor Melódica: combina 4ª aumentada (#4) y 5ª aumentada (#5) sobre tónica mayor.',
+    characteristicNote: '#4 y #5 juntas — genera el acorde Maj7#5',
+    musicalExamples: 'Jazz contemporáneo, cine fantástico y rearmonización de acordes Maj7.',
+  },
+  {
+    id: 'lidio-dominante',
+    name: 'Lidio Dominante',
+    shortName: 'Lidio Dominante',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'IV Menor Melódica',
+    intervals: [0, 2, 4, 6, 7, 9, 10, 12],
+    degrees: ['1', '2', '3', '#4', '5', '6', 'b7', '8'],
+    moodTitle: 'Brillante, jazzístico y sin notas a evitar',
+    moodDescription:
+      'Cuarto modo de la Menor Melódica: dominante con #11 limpia ideal para sustitutos tritonales.',
+    characteristicNote: '#4 (#11) sobre dominante 7 — acorde 7#11 / 13#11',
+    musicalExamples: 'Sustitutos tritonales (bII7), jazz fusión, funk avanzado y TV/cine.',
+  },
+  {
+    id: 'mixolidio-b6',
+    name: 'Mixolidio b6',
+    shortName: 'Mixolidio b6',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'V Menor Melódica',
+    intervals: [0, 2, 4, 5, 7, 8, 10, 12],
+    degrees: ['1', '2', '3', '4', '5', 'b6', 'b7', '8'],
+    moodTitle: 'Nostálgico, cálido y romántico',
+    moodDescription:
+      'Quinto modo de la Menor Melódica: dominante mayor con sexta menor (b13) de gran carga emotiva.',
+    characteristicNote: 'b6 (b13) junto a la 3ª mayor — acorde V7b13',
+    musicalExamples: 'Bolero jazz, dominantes hacia menor y cine romántico.',
+  },
+  {
+    id: 'locrio-nat2',
+    name: 'Locrio #2',
+    shortName: 'Locrio #2',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'VI Menor Melódica',
+    intervals: [0, 2, 3, 5, 6, 8, 10, 12],
+    degrees: ['1', '2', 'b3', '4', 'b5', 'b6', 'b7', '8'],
+    moodTitle: 'Semidisminuido elegante y moderno',
+    moodDescription:
+      'Sexto modo de la Menor Melódica: eleva la 2ª a natural (9ª) para suavizar el acorde m7b5.',
+    characteristicNote: '9ª natural sobre m7b5 — elimina la fricción de la b9',
+    musicalExamples: 'Acordes iiø7 en cadencias II–V–i menores de jazz moderno y bossa nova.',
+  },
+  {
+    id: 'alterado',
+    name: 'Alterado / Superlocrio',
+    shortName: 'Alterado',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'VII Menor Melódica',
+    intervals: [0, 1, 3, 4, 6, 8, 10, 12],
+    degrees: ['1', 'b2', '#2', '3', 'b5', 'b6', 'b7', '8'],
+    moodTitle: 'Máxima tensión dominante resuelta',
+    moodDescription:
+      'Séptimo modo de la Menor Melódica: contiene todas las alteraciones (b9, #9, b5/#11, b13) sobre un dominante.',
+    characteristicNote: 'b9, #9, #11 y b13 simultáneas — acorde 7alt',
+    musicalExamples: 'Dominantes V7alt en jazz bebop, góspel y rearmonización avanzada.',
+  },
+  {
+    id: 'frigio-dominante',
+    name: 'Frigio Dominante',
+    shortName: 'Frigio Dominante',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'V Menor Armónica',
+    intervals: [0, 1, 4, 5, 7, 8, 10, 12],
+    degrees: ['1', 'b2', '3', '4', '5', 'b6', 'b7', '8'],
+    moodTitle: 'Flamenco, apasionado y oriental',
+    moodDescription:
+      'Quinto modo de la Menor Armónica: une 2ª menor (b9) con 3ª mayor natural y b6 (b13).',
+    characteristicNote: 'Salto de T+S entre b2 y 3ª mayor — acorde V7b9b13',
+    musicalExamples: 'Flamenco, salsa clásica, bolero, música árabe y V7b9 en jazz menor.',
+  },
+  {
+    id: 'lidio-sharp2',
+    name: 'Lidio #2',
+    shortName: 'Lidio #2',
+    category: 'jazz-avanzado',
+    modeDegreeLabel: 'VI Menor Armónica',
+    intervals: [0, 3, 4, 6, 7, 9, 11, 12],
+    degrees: ['1', '#2', '3', '#4', '5', '6', '7', '8'],
+    moodTitle: 'Exótico, místico y brillante',
+    moodDescription:
+      'Sexto modo de la Menor Armónica: eleva la 2ª (#2) y la 4ª (#4) sobre un acorde Maj7.',
+    characteristicNote: '#2 y #4 combinadas — sonoridad mística de cine',
+    musicalExamples: 'Jazz modal moderno, bandas sonoras y acordes bVIMaj7 en tonalidad menor.',
+  },
 ];
 
 export interface ScaleStepTransition {
@@ -342,7 +487,12 @@ export function computeScale(rootId: string, scaleId: string): ComputedScale {
     const midi = baseMidi + semitones;
     const degree = definition.degrees[index];
     const forced = index === 0 || index === definition.intervals.length - 1 ? root.label : undefined;
-    const note = buildVoicedNote(midi, degree, root.preferFlats, forced);
+    const stepPreferFlats = degree.includes('#')
+      ? false
+      : degree.includes('b')
+        ? true
+        : root.preferFlats;
+    const note = buildVoicedNote(midi, degree, stepPreferFlats, forced);
     if (definition.blueNoteIndex === index) {
       return { ...note, isBlueNote: true };
     }
@@ -863,6 +1013,15 @@ export function computeHarmonicField(rootId: string, scaleId: string): HarmonicF
         levels: built.levels,
       };
     });
+  }
+
+  // Symmetrical scales (6 or 8 notes) do not form a 7-degree diatonic harmonic field
+  if (
+    scaleId === 'disminuida-ts' ||
+    scaleId === 'disminuida-st' ||
+    scaleId === 'tonos-enteros'
+  ) {
+    return [];
   }
 
   // For Pentatonic scales (5 notes): inherit the complete 7-degree diatonic harmonic field of their parent scale

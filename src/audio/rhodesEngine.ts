@@ -460,6 +460,27 @@ class RhodesAudioEngine {
             this.synth.triggerAttackRelease(bass, '8n', time, 0.82);
             this.synth.triggerAttackRelease(upper.length ? upper : driveChord, '8n', time, 0.76);
           }
+        } else if (pattern === 'bolero') {
+          const bass = toneNames[0];
+          const upper = toneNames.slice(1);
+          const chordUpper = upper.length ? upper : toneNames;
+
+          if (eighthInBar === 0) {
+            // Warm rolled Bolero/Filin entrance on beat 1
+            toneNames.forEach((n, i) => {
+              this.synth!.triggerAttackRelease(n, '2n', time + i * 0.02, i === 0 ? 0.78 : 0.62);
+            });
+          } else if (eighthInBar === 3) {
+            // Classic bolero syncopated anticipation ("and" of beat 2)
+            this.synth.triggerAttackRelease(chordUpper, '8n.', time, 0.5);
+          } else if (eighthInBar === 4) {
+            // Tender bass pulse on beat 3
+            this.synth.triggerAttackRelease(bass, '4n', time, 0.7);
+          } else if (eighthInBar === 6) {
+            // Soft upper-voice & bass lift on beat 4 leading into the next chord
+            this.synth.triggerAttackRelease(bass, '4n', time, 0.66);
+            this.synth.triggerAttackRelease(chordUpper, '4n', time + 0.014, 0.54);
+          }
         }
       },
       steps,

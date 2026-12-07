@@ -9,7 +9,8 @@ export type StyleId =
   | 'salsa'
   | 'cumbia'
   | 'corrido'
-  | 'pentecostal';
+  | 'pentecostal'
+  | 'bolero';
 
 export interface StyleMeasureChord {
   bar: number;
@@ -32,6 +33,15 @@ export interface RecommendedScaleInfo {
   tip: string;
 }
 
+export interface StyleProgressionVariant {
+  id: string;
+  label: string;
+  romanSummary: string;
+  keyLabel: string;
+  description: string;
+  measures: StyleMeasureChord[];
+}
+
 export interface StylePreset {
   id: StyleId;
   name: string;
@@ -49,11 +59,13 @@ export interface StylePreset {
     | 'salsa'
     | 'cumbia'
     | 'corrido'
-    | 'pentecostal';
+    | 'pentecostal'
+    | 'bolero';
   recipeSummary: string;
   recipePoints: HarmonicRecipeItem[];
   recommendedScale: RecommendedScaleInfo;
   measures: StyleMeasureChord[];
+  typicalProgressions?: StyleProgressionVariant[];
 }
 
 function makeNote(midi: number, degree: string, displayName: string): VoicedNote {
@@ -956,6 +968,348 @@ export const STYLE_PRESETS: StylePreset[] = [
           makeNote(59, '5', 'B'),
           makeNote(62, 'b7', 'D'),
           makeNote(67, '#9', 'G'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bolero',
+    name: 'Bolero (Clásico y Filin)',
+    subtitle: 'Cuatríadas, dominantes secundarias, #I°7 y cliché cromático menor',
+    keyLabel: 'La Menor / Do Mayor',
+    defaultBpm: 76,
+    minBpm: 56,
+    maxBpm: 98,
+    groovePattern: 'bolero',
+    recipeSummary:
+      'El bolero romántico y el filin cubano construyen su intimidad mediante cuatríadas cálidas (Maj7, m7, m9), dominantes secundarias (VI7, II7, III7), acordes disminuidos de paso (#I°7) que enlazan grados por semitono y el célebre cliché cromático en menor (im – imMaj7 – im7 – im6).',
+    recipePoints: [
+      {
+        title: 'Cuatríadas y color Filin',
+        detail:
+          'Sustituye las tríadas simples por Maj7, m7, m9 y dominantes 7b9 o 13 para lograr voces suaves, cercanas y aterciopeladas en el piano eléctrico.',
+      },
+      {
+        title: 'Dominantes secundarias y paso #I°7',
+        detail:
+          'Usa acordes disminuidos cromáticos (#I°7 como C#°7 entre CMaj7 y Dm7) y dominantes secundarias (A7 → Dm7, E7 → Am7) para crear suspenso romántico antes de cada resolución.',
+      },
+      {
+        title: 'Cliché cromático en menor (im – imMaj7 – im7 – im6)',
+        detail:
+          'Mantiene fija la fundamental menor mientras una voz interna desciende por semitonos (La → Sol# → Sol → Fa#), sello inconfundible de los grandes boleros.',
+      },
+    ],
+    recommendedScale: {
+      rootId: 'A',
+      scaleId: 'menor-armonica',
+      label: 'La Menor Armónica',
+      tip: 'Aporta la sensible (Sol#) ideal para resolver sobre el V7 (E7) y dialogar con el movimiento cromático del acorde AmMaj7.',
+    },
+    measures: [
+      {
+        bar: 1,
+        symbol: 'Am',
+        romanNumeral: 'im',
+        functionLabel: 'Tónica menor (voz en 8ª / La)',
+        formula: '1 - b3 - 5 - 8',
+        notes: [
+          makeNote(57, '1', 'A'),
+          makeNote(60, 'b3', 'C'),
+          makeNote(64, '5', 'E'),
+          makeNote(69, '1', 'A'),
+        ],
+      },
+      {
+        bar: 2,
+        symbol: 'AmMaj7',
+        romanNumeral: 'imMaj7',
+        functionLabel: 'Descenso cromático a 7ª mayor (Sol#)',
+        formula: '1 - b3 - 5 - 7',
+        notes: [
+          makeNote(57, '1', 'A'),
+          makeNote(60, 'b3', 'C'),
+          makeNote(64, '5', 'E'),
+          makeNote(68, '7', 'G#'),
+        ],
+      },
+      {
+        bar: 3,
+        symbol: 'Am7',
+        romanNumeral: 'im7',
+        functionLabel: 'Descenso cromático a 7ª menor (Sol)',
+        formula: '1 - b3 - 5 - b7',
+        notes: [
+          makeNote(57, '1', 'A'),
+          makeNote(60, 'b3', 'C'),
+          makeNote(64, '5', 'E'),
+          makeNote(67, 'b7', 'G'),
+        ],
+      },
+      {
+        bar: 4,
+        symbol: 'Am6',
+        romanNumeral: 'im6',
+        functionLabel: 'Descenso cromático a 6ª mayor (Fa#)',
+        formula: '1 - b3 - 5 - 6',
+        notes: [
+          makeNote(57, '1', 'A'),
+          makeNote(60, 'b3', 'C'),
+          makeNote(64, '5', 'E'),
+          makeNote(66, '6', 'F#'),
+        ],
+      },
+    ],
+    typicalProgressions: [
+      {
+        id: 'bolero-cliche-menor',
+        label: 'Cliché Cromático Menor',
+        romanSummary: 'im – imMaj7 – im7 – im6',
+        keyLabel: 'La Menor',
+        description:
+          'Línea interna descendente por semitono (La → Sol# → Sol → Fa#) sobre pedal de tónica menor, esencia pura del bolero nostálgico.',
+        measures: [
+          {
+            bar: 1,
+            symbol: 'Am',
+            romanNumeral: 'im',
+            functionLabel: 'Tónica menor (voz en La)',
+            formula: '1 - b3 - 5 - 8',
+            notes: [
+              makeNote(57, '1', 'A'),
+              makeNote(60, 'b3', 'C'),
+              makeNote(64, '5', 'E'),
+              makeNote(69, '1', 'A'),
+            ],
+          },
+          {
+            bar: 2,
+            symbol: 'AmMaj7',
+            romanNumeral: 'imMaj7',
+            functionLabel: 'Paso cromático con 7ª mayor (Sol#)',
+            formula: '1 - b3 - 5 - 7',
+            notes: [
+              makeNote(57, '1', 'A'),
+              makeNote(60, 'b3', 'C'),
+              makeNote(64, '5', 'E'),
+              makeNote(68, '7', 'G#'),
+            ],
+          },
+          {
+            bar: 3,
+            symbol: 'Am7',
+            romanNumeral: 'im7',
+            functionLabel: 'Paso cromático con 7ª menor (Sol)',
+            formula: '1 - b3 - 5 - b7',
+            notes: [
+              makeNote(57, '1', 'A'),
+              makeNote(60, 'b3', 'C'),
+              makeNote(64, '5', 'E'),
+              makeNote(67, 'b7', 'G'),
+            ],
+          },
+          {
+            bar: 4,
+            symbol: 'Am6',
+            romanNumeral: 'im6',
+            functionLabel: 'Color filin con 6ª mayor (Fa#)',
+            formula: '1 - b3 - 5 - 6',
+            notes: [
+              makeNote(57, '1', 'A'),
+              makeNote(60, 'b3', 'C'),
+              makeNote(64, '5', 'E'),
+              makeNote(66, '6', 'F#'),
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bolero-paso-disminuido',
+        label: 'Paso Disminuido #I°7',
+        romanSummary: 'IMaj7 – #I°7 – iim7 – V7',
+        keyLabel: 'Do Mayor',
+        description:
+          'Conecta la tónica con el segundo grado usando C#°7 como puente cromático ascendente en el bajo (Do → Do# → Re).',
+        measures: [
+          {
+            bar: 1,
+            symbol: 'CMaj7',
+            romanNumeral: 'IMaj7',
+            functionLabel: 'Tónica con cuatríada mayor',
+            formula: '1 - 3 - 5 - 7',
+            notes: [
+              makeNote(48, '1', 'C'),
+              makeNote(55, '5', 'G'),
+              makeNote(59, '7', 'B'),
+              makeNote(64, '3', 'E'),
+            ],
+          },
+          {
+            bar: 2,
+            symbol: 'C#°7',
+            romanNumeral: '#I°7',
+            functionLabel: 'Acorde disminuido de paso hacia ii',
+            formula: '1 - b3 - b5 - bb7',
+            notes: [
+              makeNote(49, '1', 'C#'),
+              makeNote(55, 'b5', 'G'),
+              makeNote(58, 'bb7', 'Bb'),
+              makeNote(64, 'b3', 'E'),
+            ],
+          },
+          {
+            bar: 3,
+            symbol: 'Dm7',
+            romanNumeral: 'iim7',
+            functionLabel: 'Subdominante suave de bolero',
+            formula: '1 - b3 - 5 - b7',
+            notes: [
+              makeNote(50, '1', 'D'),
+              makeNote(57, '5', 'A'),
+              makeNote(60, 'b7', 'C'),
+              makeNote(65, 'b3', 'F'),
+            ],
+          },
+          {
+            bar: 4,
+            symbol: 'G7',
+            romanNumeral: 'V7',
+            functionLabel: 'Dominante clásico de resolución',
+            formula: '1 - 3 - 5 - b7',
+            notes: [
+              makeNote(55, '1', 'G'),
+              makeNote(59, '3', 'B'),
+              makeNote(62, '5', 'D'),
+              makeNote(65, 'b7', 'F'),
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bolero-filin-dominantes',
+        label: 'Círculo Filin con Dominantes',
+        romanSummary: 'IMaj7 – VI7b9 – iim9 – V13',
+        keyLabel: 'Do Mayor',
+        description:
+          'Viste el círculo de bolero con dominante secundario alterado (A7b9) y extensiones aterciopeladas (Dm9 y G13).',
+        measures: [
+          {
+            bar: 1,
+            symbol: 'CMaj9',
+            romanNumeral: 'IMaj9',
+            functionLabel: 'Tónica cálida estilo filin',
+            formula: '1 - 3 - 5 - 7 - 9',
+            notes: [
+              makeNote(48, '1', 'C'),
+              makeNote(59, '7', 'B'),
+              makeNote(62, '9', 'D'),
+              makeNote(64, '3', 'E'),
+              makeNote(67, '5', 'G'),
+            ],
+          },
+          {
+            bar: 2,
+            symbol: 'A7b9',
+            romanNumeral: 'VI7b9',
+            functionLabel: 'Dominante secundario hacia ii',
+            formula: '1 - 3 - b7 - b9',
+            notes: [
+              makeNote(57, '1', 'A'),
+              makeNote(61, '3', 'C#'),
+              makeNote(67, 'b7', 'G'),
+              makeNote(70, 'b9', 'Bb'),
+            ],
+          },
+          {
+            bar: 3,
+            symbol: 'Dm9',
+            romanNumeral: 'iim9',
+            functionLabel: 'Subdominante menor con novena',
+            formula: '1 - b3 - 5 - b7 - 9',
+            notes: [
+              makeNote(50, '1', 'D'),
+              makeNote(57, '5', 'A'),
+              makeNote(60, 'b7', 'C'),
+              makeNote(64, '9', 'E'),
+              makeNote(65, 'b3', 'F'),
+            ],
+          },
+          {
+            bar: 4,
+            symbol: 'G13',
+            romanNumeral: 'V13',
+            functionLabel: 'Dominante expresivo con trecena',
+            formula: '1 - 3 - b7 - 9 - 13',
+            notes: [
+              makeNote(55, '1', 'G'),
+              makeNote(59, '3', 'B'),
+              makeNote(65, 'b7', 'F'),
+              makeNote(69, '9', 'A'),
+              makeNote(76, '13', 'E'),
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bolero-cadencia-andaluza',
+        label: 'Cadencia Andaluza Romántica',
+        romanSummary: 'im – bVII – bVI – V7',
+        keyLabel: 'Do Menor',
+        description:
+          'Descenso apasionado del bajo paso a paso (Do → Sib → Lab → Sol7) que concentra toda la nostalgia del bolero clásico.',
+        measures: [
+          {
+            bar: 1,
+            symbol: 'Cm',
+            romanNumeral: 'im',
+            functionLabel: 'Tónica menor dramática',
+            formula: '1 - b3 - 5',
+            notes: [
+              makeNote(48, '1', 'C'),
+              makeNote(55, '5', 'G'),
+              makeNote(60, '1', 'C'),
+              makeNote(63, 'b3', 'Eb'),
+            ],
+          },
+          {
+            bar: 2,
+            symbol: 'Bb',
+            romanNumeral: 'bVII',
+            functionLabel: 'Descenso natural al bVII',
+            formula: '1 - 3 - 5',
+            notes: [
+              makeNote(58, '1', 'Bb'),
+              makeNote(62, '3', 'D'),
+              makeNote(65, '5', 'F'),
+              makeNote(70, '1', 'Bb'),
+            ],
+          },
+          {
+            bar: 3,
+            symbol: 'Ab',
+            romanNumeral: 'bVI',
+            functionLabel: 'Aproximación tensa al dominante',
+            formula: '1 - 3 - 5',
+            notes: [
+              makeNote(56, '1', 'Ab'),
+              makeNote(60, '3', 'C'),
+              makeNote(63, '5', 'Eb'),
+              makeNote(68, '1', 'Ab'),
+            ],
+          },
+          {
+            bar: 4,
+            symbol: 'G7',
+            romanNumeral: 'V7',
+            functionLabel: 'Dominante con sensible Si natural',
+            formula: '1 - 3 - 5 - b7',
+            notes: [
+              makeNote(55, '1', 'G'),
+              makeNote(59, '3', 'B'),
+              makeNote(62, '5', 'D'),
+              makeNote(65, 'b7', 'F'),
+            ],
+          },
         ],
       },
     ],
