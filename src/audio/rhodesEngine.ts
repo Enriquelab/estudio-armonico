@@ -1,9 +1,11 @@
 import * as Tone from 'tone';
 import { StylePreset } from '../music/styles';
 import { AcousticPianoSynth } from './acousticPianoVoice';
+import { RhodesVoiceSynth } from './rhodesVoice';
 import {
   ensureSharedAudioRunning,
-  getPianoBus,
+  getSafeStartTime,
+  getSharedAudioContext,
   setPianoBusMuted,
   setPianoBusVolume,
 } from './audioBuses';
@@ -54,7 +56,7 @@ export interface AuthorLoopConfig {
 type AccompanimentListener = (mode: ProgressionAccompanimentMode) => void;
 
 class RhodesAudioEngine {
-  private synth: Tone.PolySynth<Tone.FMSynth> | null = null;
+  private rhodesSynth = new RhodesVoiceSynth();
   private acousticSynth = new AcousticPianoSynth();
   private timbre: InstrumentTimbre = 'rhodes';
   private accompanimentMode: ProgressionAccompanimentMode = 'drums';
@@ -97,53 +99,12 @@ class RhodesAudioEngine {
       });
     }
 
-    if (this.isInitialized && this.synth) {
+    if (this.isInitialized) {
       return;
     }
 
-    const pianoBus = getPianoBus();
-    const limiter = new Tone.Limiter(-2);
-    limiter.connect(pianoBus);
-    const reverb = new Tone.Reverb({ decay: 2.1, wet: 0.2 }).connect(limiter);
-    const chorus = new Tone.Chorus({ frequency: 1.2, delayTime: 2.4, depth: 0.18, wet: 0.22 })
-      .connect(reverb)
-      .start();
-    const tremolo = new Tone.Tremolo({ frequency: 4.2, depth: 0.22, spread: 140 })
-      .connect(chorus)
-      .start();
-    const lowpass = new Tone.Filter({ frequency: 3200, type: 'lowpass', rolloff: -12 }).connect(
-      tremolo
-    );
-
-    const synth = new Tone.PolySynth(Tone.FMSynth, {
-      harmonicity: 2,
-      modulationIndex: 1.45,
-      oscillator: {
-        type: 'sine',
-      },
-      envelope: {
-        attack: 0.008,
-        decay: 1.9,
-        sustain: 0.26,
-        release: 1.5,
-      },
-      modulation: {
-        type: 'sine',
-      },
-      modulationEnvelope: {
-        attack: 0.004,
-        decay: 0.32,
-        sustain: 0.04,
-        release: 0.35,
-      },
-    }).connect(lowpass);
-
-    synth.maxPolyphony = 20;
-    synth.volume.value = -5;
-
-    this.synth = synth;
-
-    // Initialize native Web Audio API Acoustic Piano on the shared AudioContext pianoBus
+    // Initialize both native Web Audio API instruments on the single shared AudioContext pianoBus
+    this.rhodesSynth.ensureInitialized(rawContext);
     this.acousticSynth.ensureInitialized(rawContext);
     setPianoBusMuted(this.isMuted);
     setPianoBusVolume(this.volumeLinear);
@@ -203,9 +164,10 @@ class RhodesAudioEngine {
     time: number,
     velocity = 0.78
   ): void {
+    const durationSec =
+      typeof duration === 'number' ? duration : Tone.Time(duration).toSeconds();
+
     if (this.timbre === 'acoustic') {
-      const durationSec =
-        typeof duration === 'number' ? duration : Tone.Time(duration).toSeconds();
       if (Array.isArray(notes)) {
         notes.forEach((n, idx) => {
           this.acousticSynth.triggerNote(n, durationSec, time + idx * 0.003, velocity);
@@ -216,8 +178,13 @@ class RhodesAudioEngine {
       return;
     }
 
-    if (!this.synth) return;
-    this.synth.triggerAttackRelease(notes, duration, time, velocity);
+    if (Array.isArray(notes)) {
+      notes.forEach((n, idx) => {
+        this.rhodesSynth.triggerNote(n, durationSec, time + idx * 0.003, velocity);
+      });
+    } else {
+      this.rhodesSynth.triggerNote(notes, durationSec, time, velocity);
+    }
   }
 
   public cancelArpeggio(): void {
@@ -229,20 +196,20 @@ class RhodesAudioEngine {
 
   public async playSingleNote(toneName: string, duration = '4n', velocity = 0.78): Promise<void> {
     await this.ensureInitialized();
-    if (!this.synth) return;
-    this.triggerInstrument(toneName, duration, Tone.now(), velocity);
+    const safeNow = getSafeStartTime(getSharedAudioContext());
+    this.triggerInstrument(toneName, duration, safeNow, velocity);
   }
 
   public async playChordBlock(toneNames: string[], durationSec = 1.65): Promise<void> {
     this.cancelArpeggio();
     await this.ensureInitialized();
-    if (!this.synth || toneNames.length === 0) return;
+    if (toneNames.length === 0) return;
 
-    const now = Tone.now();
+    const safeNow = getSafeStartTime(getSharedAudioContext());
     // Subtle 8ms natural pianist hand micro-spread for rich warmth without sounding arpeggiated
     toneNames.forEach((note, idx) => {
       const velocity = idx === 0 ? 0.8 : 0.68;
-      this.triggerInstrument(note, durationSec, now + idx * 0.008, velocity);
+      this.triggerInstrument(note, durationSec, safeNow + idx * 0.008, velocity);
     });
   }
 
@@ -253,7 +220,7 @@ class RhodesAudioEngine {
   ): Promise<void> {
     this.cancelArpeggio();
     await this.ensureInitialized();
-    if (!this.synth || notes.length === 0) {
+    if (notes.length === 0) {
       onDone?.();
       return;
     }
@@ -261,9 +228,9 @@ class RhodesAudioEngine {
     const stepMs = 185;
     notes.forEach((note, index) => {
       const timerId = window.setTimeout(() => {
-        if (!this.synth) return;
+        const safeNow = getSafeStartTime(getSharedAudioContext());
         const velocity = index === 0 ? 0.82 : 0.72;
-        this.triggerInstrument(note.toneName, 1.35, Tone.now(), velocity);
+        this.triggerInstrument(note.toneName, 1.35, safeNow, velocity);
         onHighlight(note.midi);
       }, index * stepMs);
       this.arpeggioTimers.push(timerId);
@@ -283,14 +250,12 @@ class RhodesAudioEngine {
   ): Promise<void> {
     this.cancelArpeggio();
     await this.ensureInitialized();
-    if (!this.synth) return;
 
-    this.triggerInstrument(first.toneName, '4n', Tone.now(), 0.8);
+    this.triggerInstrument(first.toneName, '4n', getSafeStartTime(getSharedAudioContext()), 0.8);
     onHighlight(first.midi);
 
     const t1 = window.setTimeout(() => {
-      if (!this.synth) return;
-      this.triggerInstrument(second.toneName, '4n', Tone.now(), 0.82);
+      this.triggerInstrument(second.toneName, '4n', getSafeStartTime(getSharedAudioContext()), 0.82);
       onHighlight(second.midi);
     }, 320);
 
@@ -309,7 +274,7 @@ class RhodesAudioEngine {
   ): Promise<void> {
     this.cancelArpeggio();
     await this.ensureInitialized();
-    if (!this.synth || notes.length === 0) {
+    if (notes.length === 0) {
       onDone?.();
       return;
     }
@@ -320,10 +285,10 @@ class RhodesAudioEngine {
 
     fullRun.forEach((note, index) => {
       const timerId = window.setTimeout(() => {
-        if (!this.synth) return;
+        const safeNow = getSafeStartTime(getSharedAudioContext());
         const isPeakOrEnd = index === notes.length - 1 || index === fullRun.length - 1;
         const velocity = isPeakOrEnd ? 0.84 : 0.74;
-        this.triggerInstrument(note.toneName, isPeakOrEnd ? '4n.' : '8n.', Tone.now(), velocity);
+        this.triggerInstrument(note.toneName, isPeakOrEnd ? '4n.' : '8n.', safeNow, velocity);
         onHighlight(note.midi);
       }, index * stepMs);
       this.arpeggioTimers.push(timerId);
@@ -344,7 +309,7 @@ class RhodesAudioEngine {
   ): Promise<void> {
     this.cancelArpeggio();
     await this.ensureInitialized();
-    if (!this.synth || chords.length === 0) {
+    if (chords.length === 0) {
       onDone?.();
       return;
     }
@@ -353,11 +318,10 @@ class RhodesAudioEngine {
 
     chords.forEach((chord, idx) => {
       const timerId = window.setTimeout(() => {
-        if (!this.synth) return;
-        const now = Tone.now();
+        const safeNow = getSafeStartTime(getSharedAudioContext());
         chord.toneNames.forEach((note, nIdx) => {
           const vel = nIdx === 0 ? 0.8 : 0.66;
-          this.triggerInstrument(note, durationSec, now + nIdx * 0.012, vel);
+          this.triggerInstrument(note, durationSec, safeNow + nIdx * 0.012, vel);
         });
         onStep(idx);
       }, idx * stepMs);
@@ -423,7 +387,7 @@ class RhodesAudioEngine {
 
     const sequence = new Tone.Sequence<number>(
       (time, stepIndex) => {
-        if (!this.synth || !this.activeLoopConfig || this.activeLoopConfig.measures.length === 0) return;
+        if (!this.isInitialized || !this.activeLoopConfig || this.activeLoopConfig.measures.length === 0) return;
 
         const barIndex = Math.floor(stepIndex / stepsPerBar) % this.activeLoopConfig.measures.length;
         const eighthInBar = stepIndex % stepsPerBar;
@@ -895,7 +859,7 @@ class RhodesAudioEngine {
 
     const sequence = new Tone.Sequence<number>(
       (time, stepIndex) => {
-        if (!this.synth || !this.activeAuthorConfig || this.activeAuthorConfig.measures.length === 0) {
+        if (!this.isInitialized || !this.activeAuthorConfig || this.activeAuthorConfig.measures.length === 0) {
           return;
         }
 
@@ -1297,9 +1261,7 @@ class RhodesAudioEngine {
     }
     this.activeLoopCallbacks = null;
     this.activeAuthorConfig = null;
-    if (this.synth) {
-      this.synth.releaseAll();
-    }
+    this.rhodesSynth.releaseAll();
     this.acousticSynth.releaseAll();
   }
 }

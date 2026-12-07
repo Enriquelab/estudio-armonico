@@ -1,4 +1,11 @@
-import { getPianoBus } from './audioBuses';
+import {
+  AUDIO_FADE_IN_SEC,
+  AUDIO_FADE_OUT_SEC,
+  AUDIO_POST_FADE_STOP_MARGIN_SEC,
+  getPianoBus,
+  getSafeStartTime,
+  smoothRampParam,
+} from './audioBuses';
 
 /**
  * Native Web Audio API polyphonic Acoustic Grand Piano synthesizer.
@@ -121,7 +128,7 @@ export class AcousticPianoSynth {
     }
 
     const ctx = this.ctx;
-    const now = Math.max(ctx.currentTime, startTime);
+    const now = getSafeStartTime(ctx, startTime);
     const vel = Math.max(0.15, Math.min(1, velocity));
     const midi = noteNameToMidi(toneName);
     const freq = 440 * Math.pow(2, (midi - 69) / 12);
@@ -139,10 +146,13 @@ export class AcousticPianoSynth {
     }
 
     const holdSec = Math.max(0.08, Math.min(4.2, durationSec));
+    const attackEnd = now + AUDIO_FADE_IN_SEC; // 10 ms smooth fade-in
     const naturalDecaySec = 2.35 - registerNorm * 1.15; // 2.35s in bass -> 1.2s in treble
     const releaseSec = 0.34 - registerNorm * 0.1; // smooth felt damper release
-    const releaseStart = now + holdSec;
-    const stopTime = releaseStart + releaseSec + 0.04;
+    const releaseStart = Math.max(attackEnd + 0.02, now + holdSec);
+    const tailEnd = releaseStart + releaseSec;
+    const finalZeroTime = tailEnd + AUDIO_FADE_OUT_SEC; // 15 ms final linear ramp to true 0
+    const stopTime = finalZeroTime + AUDIO_POST_FADE_STOP_MARGIN_SEC;
 
     // 1. Dynamic lowpass filter (opens on strike, closes smoothly as harmonics fade)
     const voiceFilter = ctx.createBiquadFilter();
@@ -159,18 +169,19 @@ export class AcousticPianoSynth {
     voiceFilter.frequency.setValueAtTime(strikeCutoff, now);
     voiceFilter.frequency.exponentialRampToValueAtTime(restingCutoff, now + filterCloseSec);
 
-    // 2. Voice master envelope (fast natural attack -> exponential string decay -> soft damper release)
+    // 2. Voice master envelope (10 ms fade-in from 0 -> natural string decay -> 15 ms fade-out to true 0)
     const voiceGain = ctx.createGain();
-    const peakAmp = (0.24 + vel * 0.22) * (1 - registerNorm * 0.14);
+    const peakAmp = (0.22 + vel * 0.2) * (1 - registerNorm * 0.14);
     const endOfHoldAmp = Math.max(
-      0.0015,
-      peakAmp * Math.exp(-holdSec / Math.max(0.45, naturalDecaySec * 0.68))
+      0.002,
+      peakAmp * Math.exp(-Math.max(0.02, releaseStart - attackEnd) / Math.max(0.45, naturalDecaySec * 0.68))
     );
 
-    voiceGain.gain.setValueAtTime(0.0001, now);
-    voiceGain.gain.linearRampToValueAtTime(peakAmp, now + 0.004);
+    voiceGain.gain.setValueAtTime(0, now);
+    voiceGain.gain.linearRampToValueAtTime(peakAmp, attackEnd);
     voiceGain.gain.exponentialRampToValueAtTime(endOfHoldAmp, releaseStart);
-    voiceGain.gain.exponentialRampToValueAtTime(0.0001, releaseStart + releaseSec);
+    voiceGain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
+    voiceGain.gain.linearRampToValueAtTime(0, finalZeroTime);
 
     voiceFilter.connect(voiceGain);
     voiceGain.connect(this.dryGain);
@@ -230,30 +241,30 @@ export class AcousticPianoSynth {
     hammerFilter.Q.setValueAtTime(1.5, now);
 
     const hammerGain = ctx.createGain();
-    const hammerPeak = 0.13 * vel;
-    hammerGain.gain.setValueAtTime(0.0001, now);
-    hammerGain.gain.linearRampToValueAtTime(hammerPeak, now + 0.002);
-    hammerGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+    const hammerPeak = 0.1 * vel;
+    hammerGain.gain.setValueAtTime(0, now);
+    hammerGain.gain.linearRampToValueAtTime(hammerPeak, now + 0.008);
+    hammerGain.gain.linearRampToValueAtTime(0, now + 0.028);
 
     hammerSource.connect(hammerFilter);
     hammerFilter.connect(hammerGain);
     hammerGain.connect(voiceGain);
 
-    // Subtle low felt thump
+    // Subtle low felt thump (smooth fade-in & linear ramp to true 0)
     const thumpOsc = ctx.createOscillator();
     thumpOsc.type = 'sine';
-    thumpOsc.frequency.setValueAtTime(210, now);
-    thumpOsc.frequency.exponentialRampToValueAtTime(95, now + 0.018);
+    thumpOsc.frequency.setValueAtTime(205, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(95, now + 0.024);
 
     const thumpGain = ctx.createGain();
-    thumpGain.gain.setValueAtTime(0.0001, now);
-    thumpGain.gain.linearRampToValueAtTime(0.055 * vel, now + 0.002);
-    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+    thumpGain.gain.setValueAtTime(0, now);
+    thumpGain.gain.linearRampToValueAtTime(0.045 * vel, now + 0.008);
+    thumpGain.gain.linearRampToValueAtTime(0, now + 0.03);
 
     thumpOsc.connect(thumpGain);
     thumpGain.connect(voiceGain);
 
-    // Start & schedule stop
+    // Start & schedule stop cleanly AFTER reaching true 0
     osc1.start(now);
     oscBody.start(now);
     osc2.start(now);
@@ -265,25 +276,35 @@ export class AcousticPianoSynth {
     oscBody.stop(stopTime);
     osc2.stop(stopTime);
     osc3.stop(stopTime);
-    hammerSource.stop(now + 0.03);
-    thumpOsc.stop(now + 0.03);
+    hammerSource.stop(now + 0.04);
+    thumpOsc.stop(now + 0.042);
 
     let stopped = false;
     const handle: ActiveVoiceHandle = {
       stopAt: (cutTime: number) => {
         if (stopped) return;
         stopped = true;
-        const safeCut = Math.max(ctx.currentTime, cutTime);
+        const fadeEnd = smoothRampParam(voiceGain.gain, ctx, 0, AUDIO_FADE_OUT_SEC, cutTime);
+        const hardStop = fadeEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC;
         try {
-          voiceGain.gain.cancelScheduledValues(safeCut);
-          voiceGain.gain.setTargetAtTime(0.0001, safeCut, 0.025);
-          const hardStop = safeCut + 0.1;
           osc1.stop(hardStop);
+        } catch {
+          // Already stopped
+        }
+        try {
           oscBody.stop(hardStop);
+        } catch {
+          // Already stopped
+        }
+        try {
           osc2.stop(hardStop);
+        } catch {
+          // Already stopped
+        }
+        try {
           osc3.stop(hardStop);
         } catch {
-          // Ignore if oscillators already reached scheduled stop
+          // Already stopped
         }
       },
     };

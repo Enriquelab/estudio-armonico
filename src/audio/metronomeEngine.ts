@@ -1,4 +1,11 @@
-import { ensureSharedAudioRunning, getRhythmBus, getSharedAudioContext } from './audioBuses';
+import {
+  AUDIO_FADE_OUT_SEC,
+  AUDIO_POST_FADE_STOP_MARGIN_SEC,
+  ensureSharedAudioRunning,
+  getRhythmBus,
+  getSafeStartTime,
+  getSharedAudioContext,
+} from './audioBuses';
 
 export type MetronomeTimeSignatureId = '2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8' | '9/8';
 export type MetronomeSubdivision = 'negras' | 'corcheas';
@@ -467,7 +474,7 @@ class PrecisionMetronomeEngine {
     const res = this.ensureAudioResources();
     if (!res) return;
     const { ctx, rhythmBus } = res;
-    const safeTime = Math.max(ctx.currentTime, time);
+    const safeTime = getSafeStartTime(ctx, time);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -480,12 +487,12 @@ class PrecisionMetronomeEngine {
     if (level === 'strong') {
       startFreq = 1560;
       endFreq = 1180;
-      peakGain = 0.58;
+      peakGain = 0.56;
       decaySec = 0.048;
     } else if (level === 'subgroup') {
       startFreq = 1180;
       endFreq = 880;
-      peakGain = 0.44;
+      peakGain = 0.42;
       decaySec = 0.042;
     } else if (level === 'subdivision') {
       startFreq = 680;
@@ -494,19 +501,32 @@ class PrecisionMetronomeEngine {
       decaySec = 0.026;
     }
 
+    const attackEnd = safeTime + 0.006;
+    const tailEnd = attackEnd + decaySec;
+    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
+
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(startFreq, safeTime);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, safeTime + decaySec);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, tailEnd);
 
-    gain.gain.setValueAtTime(0.0001, safeTime);
-    gain.gain.linearRampToValueAtTime(peakGain, safeTime + 0.002);
-    gain.gain.exponentialRampToValueAtTime(0.0001, safeTime + decaySec);
+    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.linearRampToValueAtTime(peakGain, attackEnd);
+    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
+    gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     osc.connect(gain);
     gain.connect(rhythmBus);
 
     osc.start(safeTime);
-    osc.stop(safeTime + decaySec + 0.01);
+    osc.stop(zeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
   }
 
   /**
@@ -516,24 +536,37 @@ class PrecisionMetronomeEngine {
     const res = this.ensureAudioResources();
     if (!res) return;
     const { ctx, rhythmBus } = res;
-    const safeTime = Math.max(ctx.currentTime, time);
+    const safeTime = getSafeStartTime(ctx, time);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+
+    const attackEnd = safeTime + 0.008;
+    const tailEnd = safeTime + 0.24;
+    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
 
     osc.type = 'sine';
     osc.frequency.setValueAtTime(152, safeTime);
     osc.frequency.exponentialRampToValueAtTime(45, safeTime + 0.095);
 
-    gain.gain.setValueAtTime(0.0001, safeTime);
-    gain.gain.linearRampToValueAtTime(0.76, safeTime + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, safeTime + 0.24);
+    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.linearRampToValueAtTime(0.72, attackEnd);
+    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
+    gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     osc.connect(gain);
     gain.connect(rhythmBus);
 
     osc.start(safeTime);
-    osc.stop(safeTime + 0.26);
+    osc.stop(zeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
   }
 
   /**
@@ -543,7 +576,7 @@ class PrecisionMetronomeEngine {
     const res = this.ensureAudioResources();
     if (!res || !this.noiseBuffer) return;
     const { ctx, rhythmBus } = res;
-    const safeTime = Math.max(ctx.currentTime, time);
+    const safeTime = getSafeStartTime(ctx, time);
 
     // 1) Filtered white noise snap
     const noiseSource = ctx.createBufferSource();
@@ -558,10 +591,14 @@ class PrecisionMetronomeEngine {
     noiseHighpass.type = 'highpass';
     noiseHighpass.frequency.setValueAtTime(950, safeTime);
 
+    const noiseTailEnd = safeTime + 0.14;
+    const noiseZeroEnd = noiseTailEnd + AUDIO_FADE_OUT_SEC;
+
     const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.0001, safeTime);
-    noiseGain.gain.linearRampToValueAtTime(0.42, safeTime + 0.002);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0001, safeTime + 0.14);
+    noiseGain.gain.setValueAtTime(0, safeTime);
+    noiseGain.gain.linearRampToValueAtTime(0.4, safeTime + 0.006);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0008, noiseTailEnd);
+    noiseGain.gain.linearRampToValueAtTime(0, noiseZeroEnd);
 
     noiseSource.connect(noiseFilter);
     noiseFilter.connect(noiseHighpass);
@@ -569,25 +606,47 @@ class PrecisionMetronomeEngine {
     noiseGain.connect(rhythmBus);
 
     noiseSource.start(safeTime);
-    noiseSource.stop(safeTime + 0.155);
+    noiseSource.stop(noiseZeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
+    noiseSource.onended = () => {
+      try {
+        noiseSource.disconnect();
+        noiseFilter.disconnect();
+        noiseHighpass.disconnect();
+        noiseGain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
 
     // 2) Short tonal shell hit (~180 Hz)
     const bodyOsc = ctx.createOscillator();
     const bodyGain = ctx.createGain();
 
+    const bodyTailEnd = safeTime + 0.09;
+    const bodyZeroEnd = bodyTailEnd + AUDIO_FADE_OUT_SEC;
+
     bodyOsc.type = 'triangle';
     bodyOsc.frequency.setValueAtTime(185, safeTime);
     bodyOsc.frequency.exponentialRampToValueAtTime(140, safeTime + 0.065);
 
-    bodyGain.gain.setValueAtTime(0.0001, safeTime);
-    bodyGain.gain.linearRampToValueAtTime(0.34, safeTime + 0.002);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0001, safeTime + 0.09);
+    bodyGain.gain.setValueAtTime(0, safeTime);
+    bodyGain.gain.linearRampToValueAtTime(0.32, safeTime + 0.006);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0008, bodyTailEnd);
+    bodyGain.gain.linearRampToValueAtTime(0, bodyZeroEnd);
 
     bodyOsc.connect(bodyGain);
     bodyGain.connect(rhythmBus);
 
     bodyOsc.start(safeTime);
-    bodyOsc.stop(safeTime + 0.105);
+    bodyOsc.stop(bodyZeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
+    bodyOsc.onended = () => {
+      try {
+        bodyOsc.disconnect();
+        bodyGain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
   }
 
   /**
@@ -597,7 +656,7 @@ class PrecisionMetronomeEngine {
     const res = this.ensureAudioResources();
     if (!res || !this.noiseBuffer) return;
     const { ctx, rhythmBus } = res;
-    const safeTime = Math.max(ctx.currentTime, time);
+    const safeTime = getSafeStartTime(ctx, time);
 
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
@@ -608,19 +667,32 @@ class PrecisionMetronomeEngine {
     highpass.Q.setValueAtTime(0.7, safeTime);
 
     const gain = ctx.createGain();
-    const peak = accented ? 0.28 : 0.18;
+    const peak = accented ? 0.26 : 0.17;
     const decaySec = accented ? 0.044 : 0.032;
+    const attackEnd = safeTime + 0.005;
+    const tailEnd = attackEnd + decaySec;
+    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
 
-    gain.gain.setValueAtTime(0.0001, safeTime);
-    gain.gain.linearRampToValueAtTime(peak, safeTime + 0.0015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, safeTime + decaySec);
+    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.linearRampToValueAtTime(peak, attackEnd);
+    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
+    gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     noiseSource.connect(highpass);
     highpass.connect(gain);
     gain.connect(rhythmBus);
 
     noiseSource.start(safeTime);
-    noiseSource.stop(safeTime + decaySec + 0.01);
+    noiseSource.stop(zeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
+    noiseSource.onended = () => {
+      try {
+        noiseSource.disconnect();
+        highpass.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
   }
 }
 
