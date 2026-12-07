@@ -9,25 +9,78 @@ import { ComposersMode } from './components/ComposersMode';
 import { NegativeHarmonyMode } from './components/NegativeHarmonyMode';
 import { MainMenuHub, STUDIO_MODULES, StudioModuleId } from './components/MainMenuHub';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { rhodesEngine } from './audio/rhodesEngine';
+import { MetronomeModal } from './components/MetronomeModal';
+import { InstrumentTimbre, rhodesEngine } from './audio/rhodesEngine';
+import {
+  MAX_METRONOME_BPM,
+  metronomeEngine,
+  MetronomePulseEvent,
+  MetronomeSoundMode,
+  MetronomeSubdivision,
+  MetronomeTimeSignatureId,
+  MIN_METRONOME_BPM,
+} from './audio/metronomeEngine';
 
 type AppMode = 'hub' | StudioModuleId;
 
 const MIN_MASTER_BPM = 45;
 const MAX_MASTER_BPM = 180;
 const QUICK_BPM_PRESETS = [68, 92, 112, 126];
+const TIMBRE_STORAGE_KEY = 'estudio-armonico-timbre';
+
+function loadSavedTimbre(): InstrumentTimbre {
+  if (typeof window === 'undefined') return 'rhodes';
+  try {
+    const saved = window.localStorage.getItem(TIMBRE_STORAGE_KEY);
+    if (saved === 'acoustic' || saved === 'rhodes') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return 'rhodes';
+}
 
 export default function App() {
   const [hasEnteredStudio, setHasEnteredStudio] = useState<boolean>(false);
   const [mode, setMode] = useState<AppMode>('hub');
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [instrumentTimbre, setInstrumentTimbre] = useState<InstrumentTimbre>(loadSavedTimbre);
   const [masterBpm, setMasterBpm] = useState<number>(98);
   const [isBpmMenuOpen, setIsBpmMenuOpen] = useState<boolean>(false);
   const [scaleJumpRequest, setScaleJumpRequest] = useState<ScalePresetRequest | null>(null);
   const bpmPopoverRef = useRef<HTMLDivElement | null>(null);
 
+  // Estado persistente del Metrónomo de Precisión (sigue sonando al cerrar el modal)
+  const [isMetronomeOpen, setIsMetronomeOpen] = useState<boolean>(false);
+  const [isMetronomePlaying, setIsMetronomePlaying] = useState<boolean>(false);
+  const [metronomeBpm, setMetronomeBpm] = useState<number>(98);
+  const [metronomeTimeSig, setMetronomeTimeSig] = useState<MetronomeTimeSignatureId>('4/4');
+  const [metronomeSubdivision, setMetronomeSubdivision] =
+    useState<MetronomeSubdivision>('negras');
+  const [metronomeSoundMode, setMetronomeSoundMode] = useState<MetronomeSoundMode>('click');
+  const [metronomePulse, setMetronomePulse] = useState<MetronomePulseEvent | null>(null);
+
   const activeModuleMeta =
     mode === 'hub' ? null : STUDIO_MODULES.find((item) => item.id === mode) ?? null;
+
+  useEffect(() => {
+    rhodesEngine.setInstrumentTimbre(instrumentTimbre);
+  }, [instrumentTimbre]);
+
+  useEffect(() => {
+    const unsubscribePulse = metronomeEngine.subscribe((event) => {
+      setMetronomePulse(event);
+    });
+    const unsubscribeRunning = metronomeEngine.subscribeRunning((running) => {
+      setIsMetronomePlaying(running);
+    });
+    return () => {
+      unsubscribePulse();
+      unsubscribeRunning();
+      metronomeEngine.stop();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isBpmMenuOpen) return;
@@ -78,6 +131,51 @@ export default function App() {
     rhodesEngine.setMuted(nextMuted);
   };
 
+  const handleSelectInstrumentTimbre = (nextTimbre: InstrumentTimbre) => {
+    setInstrumentTimbre(nextTimbre);
+    rhodesEngine.setInstrumentTimbre(nextTimbre);
+    try {
+      window.localStorage.setItem(TIMBRE_STORAGE_KEY, nextTimbre);
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
+  const handleMetronomeBpmChange = (nextBpm: number) => {
+    const clamped = Math.max(MIN_METRONOME_BPM, Math.min(MAX_METRONOME_BPM, Math.round(nextBpm)));
+    setMetronomeBpm(clamped);
+    metronomeEngine.setBpm(clamped);
+  };
+
+  const handleMetronomeTimeSigChange = (nextSig: MetronomeTimeSignatureId) => {
+    setMetronomeTimeSig(nextSig);
+    metronomeEngine.setTimeSignature(nextSig);
+  };
+
+  const handleMetronomeSubdivisionChange = (nextSub: MetronomeSubdivision) => {
+    setMetronomeSubdivision(nextSub);
+    metronomeEngine.setSubdivision(nextSub);
+  };
+
+  const handleMetronomeSoundModeChange = (nextMode: MetronomeSoundMode) => {
+    setMetronomeSoundMode(nextMode);
+    metronomeEngine.setSoundMode(nextMode);
+  };
+
+  const handleToggleMetronome = () => {
+    if (isMetronomePlaying) {
+      metronomeEngine.stop();
+      setIsMetronomePlaying(false);
+    } else {
+      metronomeEngine.setBpm(metronomeBpm);
+      metronomeEngine.setTimeSignature(metronomeTimeSig);
+      metronomeEngine.setSubdivision(metronomeSubdivision);
+      metronomeEngine.setSoundMode(metronomeSoundMode);
+      metronomeEngine.start();
+      setIsMetronomePlaying(true);
+    }
+  };
+
   if (!hasEnteredStudio) {
     return <WelcomeScreen onEnterStudio={handleEnterStudio} />;
   }
@@ -124,7 +222,7 @@ export default function App() {
             </button>
 
             {activeModuleMeta && (
-              <div className="studio-inline-module-title hidden md:flex items-center gap-2.5 min-w-0">
+              <div className="studio-inline-module-title hidden xl:flex items-center gap-2.5 min-w-0">
                 <span className="text-zinc-600 select-none" aria-hidden="true">
                   /
                 </span>
@@ -135,8 +233,80 @@ export default function App() {
             )}
           </div>
 
-          {/* Derecha: Control Maestro de BPM + Piano Eléctrico */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Derecha: Timbre (Rhodes | Piano Acústico) + Metrónomo + BPM + Silencio */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Selector compacto de timbre (visible en sm+ y en celular horizontal) */}
+            <div
+              className="studio-timbre-bar-desktop hidden sm:inline-flex items-center p-0.5 rounded-lg bg-[#161922] border border-[#282D3C] shrink-0"
+              role="group"
+              aria-label="Selector de timbre del instrumento"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectInstrumentTimbre('rhodes')}
+                aria-pressed={instrumentTimbre === 'rhodes'}
+                className={`px-2 lg:px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                  instrumentTimbre === 'rhodes'
+                    ? 'bg-[#E5A93B] text-[#0B0C10]'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                Rhodes
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectInstrumentTimbre('acoustic')}
+                aria-pressed={instrumentTimbre === 'acoustic'}
+                className={`px-2 lg:px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                  instrumentTimbre === 'acoustic'
+                    ? 'bg-[#E5A93B] text-[#0B0C10]'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                <span className="lg:hidden">Acústico</span>
+                <span className="hidden lg:inline">Piano Acústico</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsMetronomeOpen(true)}
+              aria-label={
+                isMetronomePlaying
+                  ? `Abrir Metrónomo de Precisión (activo a ${metronomeBpm} BPM)`
+                  : 'Abrir Metrónomo de Precisión'
+              }
+              title="Metrónomo de Precisión"
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-3 py-2 rounded-lg border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                isMetronomePlaying
+                  ? 'bg-[#251E11] border-[#E5A93B]/80 text-[#F5D08A] hover:bg-[#302614]'
+                  : 'bg-[#161922] border-[#282D3C] text-zinc-200 hover:bg-[#1E222E] hover:border-[#3A4157]'
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`w-4 h-4 shrink-0 ${isMetronomePlaying ? 'text-[#E5A93B]' : 'text-[#E5A93B]/90'}`}
+                aria-hidden="true"
+              >
+                <path d="M6 20L10 4h4l4 16H6z" />
+                <path d="M12 16l5-8" />
+                <path d="M8.5 16h7" />
+              </svg>
+              {isMetronomePlaying ? (
+                <span className="font-mono font-semibold tabular-nums">
+                  {metronomeBpm}{' '}
+                  <span className="hidden sm:inline text-[11px] font-normal">BPM</span>
+                </span>
+              ) : (
+                <span className="hidden sm:inline">Metrónomo</span>
+              )}
+            </button>
+
             <div ref={bpmPopoverRef} className="relative">
               <div
                 className="inline-flex items-center rounded-lg bg-[#161922] border border-[#282D3C] overflow-hidden"
@@ -219,7 +389,20 @@ export default function App() {
               type="button"
               onClick={handleToggleMute}
               aria-pressed={isMuted}
-              aria-label={isMuted ? 'Activar sonido del piano' : 'Silenciar piano eléctrico'}
+              aria-label={
+                isMuted
+                  ? 'Activar sonido del instrumento'
+                  : instrumentTimbre === 'acoustic'
+                    ? 'Silenciar Piano Acústico'
+                    : 'Silenciar Rhodes'
+              }
+              title={
+                isMuted
+                  ? 'Activar sonido'
+                  : instrumentTimbre === 'acoustic'
+                    ? 'Silenciar Piano Acústico'
+                    : 'Silenciar Rhodes'
+              }
               className={`inline-flex items-center gap-2 px-2.5 sm:px-3 py-2 rounded-lg border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
                 isMuted
                   ? 'bg-[#26181A] border-[#7F1D1D] text-red-200 hover:bg-[#331D20]'
@@ -229,25 +412,56 @@ export default function App() {
               {isMuted ? (
                 <>
                   <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">Silenciado</span>
+                  <span className="hidden xl:inline">Silenciado</span>
                 </>
               ) : (
                 <>
                   <Volume2 className="w-4 h-4 text-[#E5A93B] shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">Piano Eléctrico</span>
+                  <span className="hidden xl:inline">Sonido</span>
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* Sub-barra discreta en celular para mostrar el módulo activo sin amontonar el encabezado */}
-        {activeModuleMeta && (
-          <div className="studio-mobile-subbar md:hidden border-t border-[#1A1E28] bg-[#0D0F14] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
-            <span className="text-zinc-400">Módulo actual:</span>
-            <span className="font-semibold text-[#F5D08A] truncate">{activeModuleMeta.title}</span>
+        {/* Sub-barra responsiva en celular vertical: timbre compacto + módulo activo sin saturar la barra superior */}
+        <div className="studio-mobile-subbar sm:hidden border-t border-[#1A1E28] bg-[#0D0F14] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+          <div
+            className="inline-flex items-center p-0.5 rounded-lg bg-[#161922] border border-[#282D3C] shrink-0"
+            role="group"
+            aria-label="Selector de timbre del instrumento"
+          >
+            <button
+              type="button"
+              onClick={() => handleSelectInstrumentTimbre('rhodes')}
+              aria-pressed={instrumentTimbre === 'rhodes'}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                instrumentTimbre === 'rhodes'
+                  ? 'bg-[#E5A93B] text-[#0B0C10]'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              Rhodes
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectInstrumentTimbre('acoustic')}
+              aria-pressed={instrumentTimbre === 'acoustic'}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                instrumentTimbre === 'acoustic'
+                  ? 'bg-[#E5A93B] text-[#0B0C10]'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              Piano Acústico
+            </button>
           </div>
-        )}
+          {activeModuleMeta ? (
+            <span className="font-semibold text-[#F5D08A] truncate">{activeModuleMeta.title}</span>
+          ) : (
+            <span className="text-zinc-400 truncate">Menú Principal</span>
+          )}
+        </div>
       </header>
 
       {/* Contenido Principal */}
@@ -287,9 +501,30 @@ export default function App() {
           <span>
             Haz clic directamente en cualquier tecla del piano para escucharla de forma individual.
           </span>
-          <span>Sintetizador polifónico de piano eléctrico Rhodes · 3 octavas (Do3 – Si5)</span>
+          <span>
+            {instrumentTimbre === 'acoustic'
+              ? 'Piano Acústico de cola sintetizado (Web Audio) · 3 octavas (Do3 – Si5)'
+              : 'Sintetizador polifónico de piano eléctrico Rhodes · 3 octavas (Do3 – Si5)'}
+          </span>
         </div>
       </footer>
+
+      {/* Modal flotante del Metrónomo de Precisión */}
+      <MetronomeModal
+        isOpen={isMetronomeOpen}
+        onClose={() => setIsMetronomeOpen(false)}
+        isPlaying={isMetronomePlaying}
+        onTogglePlay={handleToggleMetronome}
+        bpm={metronomeBpm}
+        onBpmChange={handleMetronomeBpmChange}
+        timeSignature={metronomeTimeSig}
+        onTimeSignatureChange={handleMetronomeTimeSigChange}
+        subdivision={metronomeSubdivision}
+        onSubdivisionChange={handleMetronomeSubdivisionChange}
+        soundMode={metronomeSoundMode}
+        onSoundModeChange={handleMetronomeSoundModeChange}
+        activePulse={metronomePulse}
+      />
     </div>
   );
 }

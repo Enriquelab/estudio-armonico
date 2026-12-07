@@ -19,6 +19,7 @@ import { BaseLetter, NOTE_COLORS } from '../music/theory';
 import { GroovePatternId, rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
+import { ProgressionRhythmToggle } from './ProgressionRhythmToggle';
 
 interface ComposersModeProps {
   masterBpm: number;
@@ -371,6 +372,8 @@ export function ComposersMode({
                 </>
               )}
             </button>
+
+            <ProgressionRhythmToggle compact />
           </div>
         </div>
 

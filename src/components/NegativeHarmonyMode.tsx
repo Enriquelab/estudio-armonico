@@ -18,6 +18,7 @@ import { BaseLetter, NOTE_COLORS, ROOT_OPTIONS, VoicedNote } from '../music/theo
 import { rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
+import { ProgressionRhythmToggle } from './ProgressionRhythmToggle';
 
 interface NegativeHarmonyModeProps {
   masterBpm: number;
@@ -769,6 +770,8 @@ export function NegativeHarmonyMode({
                 </>
               )}
             </button>
+
+            <ProgressionRhythmToggle compact />
           </div>
         </div>
 

@@ -1,7 +1,22 @@
 import * as Tone from 'tone';
 import { StylePreset } from '../music/styles';
+import { AcousticPianoSynth } from './acousticPianoVoice';
+import {
+  ensureSharedAudioRunning,
+  getPianoBus,
+  setPianoBusMuted,
+  setPianoBusVolume,
+} from './audioBuses';
+import {
+  getStepPlaybackPlan,
+  getTimeSignatureSpec,
+  metronomeEngine,
+  MetronomeTimeSignatureId,
+} from './metronomeEngine';
 
 export type GroovePatternId = StylePreset['groovePattern'] | 'simple';
+export type InstrumentTimbre = 'rhodes' | 'acoustic';
+export type ProgressionAccompanimentMode = 'chords-only' | 'click' | 'drums';
 
 export interface LoopMeasureNotes {
   toneNames: string[];
@@ -12,9 +27,15 @@ export interface LoopPlaybackConfig {
   measures: LoopMeasureNotes[];
 }
 
+type AccompanimentListener = (mode: ProgressionAccompanimentMode) => void;
+
 class RhodesAudioEngine {
   private synth: Tone.PolySynth<Tone.FMSynth> | null = null;
-  private masterGain: Tone.Gain | null = null;
+  private acousticSynth = new AcousticPianoSynth();
+  private timbre: InstrumentTimbre = 'rhodes';
+  private accompanimentMode: ProgressionAccompanimentMode = 'drums';
+  private accompanimentListeners: Set<AccompanimentListener> = new Set();
+
   private isInitialized = false;
   private isMuted = false;
   private volumeLinear = 0.85;
@@ -22,19 +43,42 @@ class RhodesAudioEngine {
   private arpeggioTimers: number[] = [];
   private loopSequence: Tone.Sequence<number> | null = null;
   private activeLoopConfig: LoopPlaybackConfig | null = null;
+  private activeLoopCallbacks: { onStep: (barIndex: number, beatIndex: number) => void } | null =
+    null;
+  private activeLoopBpm = 98;
+  private activeLoopTimeSig: MetronomeTimeSignatureId = '4/4';
+  private isConfigSubscribed = false;
 
   private async ensureInitialized(): Promise<void> {
-    if (Tone.getContext().state !== 'running') {
-      await Tone.start();
+    const rawContext = await ensureSharedAudioRunning();
+
+    if (!this.isConfigSubscribed) {
+      this.isConfigSubscribed = true;
+      metronomeEngine.subscribeConfig(({ timeSignature }) => {
+        if (
+          this.loopSequence &&
+          this.activeLoopConfig &&
+          this.activeLoopCallbacks &&
+          timeSignature !== this.activeLoopTimeSig
+        ) {
+          // Live time-signature change while a progression loop is playing
+          void this.startProgressionLoop(
+            this.activeLoopConfig,
+            this.activeLoopBpm,
+            this.activeLoopCallbacks
+          );
+        }
+      });
     }
 
     if (this.isInitialized && this.synth) {
       return;
     }
 
-    const limiter = new Tone.Limiter(-2).toDestination();
-    const masterGain = new Tone.Gain(this.isMuted ? 0 : this.volumeLinear).connect(limiter);
-    const reverb = new Tone.Reverb({ decay: 2.1, wet: 0.2 }).connect(masterGain);
+    const pianoBus = getPianoBus();
+    const limiter = new Tone.Limiter(-2);
+    limiter.connect(pianoBus);
+    const reverb = new Tone.Reverb({ decay: 2.1, wet: 0.2 }).connect(limiter);
     const chorus = new Tone.Chorus({ frequency: 1.2, delayTime: 2.4, depth: 0.18, wet: 0.22 })
       .connect(reverb)
       .start();
@@ -72,7 +116,12 @@ class RhodesAudioEngine {
     synth.volume.value = -5;
 
     this.synth = synth;
-    this.masterGain = masterGain;
+
+    // Initialize native Web Audio API Acoustic Piano on the shared AudioContext pianoBus
+    this.acousticSynth.ensureInitialized(rawContext);
+    setPianoBusMuted(this.isMuted);
+    setPianoBusVolume(this.volumeLinear);
+
     this.isInitialized = true;
   }
 
@@ -80,11 +129,37 @@ class RhodesAudioEngine {
     await this.ensureInitialized();
   }
 
+  public setInstrumentTimbre(nextTimbre: InstrumentTimbre): void {
+    this.timbre = nextTimbre;
+  }
+
+  public getInstrumentTimbre(): InstrumentTimbre {
+    return this.timbre;
+  }
+
+  public setAccompanimentMode(nextMode: ProgressionAccompanimentMode): void {
+    this.accompanimentMode = nextMode;
+    // Prevent double-phased drums/click if standalone metronome was running while loop plays
+    if (this.loopSequence && nextMode !== 'chords-only' && metronomeEngine.getIsRunning()) {
+      metronomeEngine.stop();
+    }
+    this.accompanimentListeners.forEach((listener) => listener(nextMode));
+  }
+
+  public getAccompanimentMode(): ProgressionAccompanimentMode {
+    return this.accompanimentMode;
+  }
+
+  public subscribeAccompanimentMode(listener: AccompanimentListener): () => void {
+    this.accompanimentListeners.add(listener);
+    return () => {
+      this.accompanimentListeners.delete(listener);
+    };
+  }
+
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
-    if (this.masterGain) {
-      this.masterGain.gain.rampTo(muted ? 0 : this.volumeLinear, 0.05);
-    }
+    setPianoBusMuted(muted);
   }
 
   public getMuted(): boolean {
@@ -93,9 +168,30 @@ class RhodesAudioEngine {
 
   public setVolume(linear: number): void {
     this.volumeLinear = Math.max(0, Math.min(1, linear));
-    if (this.masterGain && !this.isMuted) {
-      this.masterGain.gain.rampTo(this.volumeLinear, 0.05);
+    setPianoBusVolume(this.volumeLinear);
+  }
+
+  private triggerInstrument(
+    notes: string | string[],
+    duration: Tone.Unit.Time,
+    time: number,
+    velocity = 0.78
+  ): void {
+    if (this.timbre === 'acoustic') {
+      const durationSec =
+        typeof duration === 'number' ? duration : Tone.Time(duration).toSeconds();
+      if (Array.isArray(notes)) {
+        notes.forEach((n, idx) => {
+          this.acousticSynth.triggerNote(n, durationSec, time + idx * 0.003, velocity);
+        });
+      } else {
+        this.acousticSynth.triggerNote(notes, durationSec, time, velocity);
+      }
+      return;
     }
+
+    if (!this.synth) return;
+    this.synth.triggerAttackRelease(notes, duration, time, velocity);
   }
 
   public cancelArpeggio(): void {
@@ -108,7 +204,7 @@ class RhodesAudioEngine {
   public async playSingleNote(toneName: string, duration = '4n', velocity = 0.78): Promise<void> {
     await this.ensureInitialized();
     if (!this.synth) return;
-    this.synth.triggerAttackRelease(toneName, duration, Tone.now(), velocity);
+    this.triggerInstrument(toneName, duration, Tone.now(), velocity);
   }
 
   public async playChordBlock(toneNames: string[], durationSec = 1.65): Promise<void> {
@@ -120,7 +216,7 @@ class RhodesAudioEngine {
     // Subtle 8ms natural pianist hand micro-spread for rich warmth without sounding arpeggiated
     toneNames.forEach((note, idx) => {
       const velocity = idx === 0 ? 0.8 : 0.68;
-      this.synth!.triggerAttackRelease(note, durationSec, now + idx * 0.008, velocity);
+      this.triggerInstrument(note, durationSec, now + idx * 0.008, velocity);
     });
   }
 
@@ -141,7 +237,7 @@ class RhodesAudioEngine {
       const timerId = window.setTimeout(() => {
         if (!this.synth) return;
         const velocity = index === 0 ? 0.82 : 0.72;
-        this.synth.triggerAttackRelease(note.toneName, 1.35, Tone.now(), velocity);
+        this.triggerInstrument(note.toneName, 1.35, Tone.now(), velocity);
         onHighlight(note.midi);
       }, index * stepMs);
       this.arpeggioTimers.push(timerId);
@@ -163,12 +259,12 @@ class RhodesAudioEngine {
     await this.ensureInitialized();
     if (!this.synth) return;
 
-    this.synth.triggerAttackRelease(first.toneName, '4n', Tone.now(), 0.8);
+    this.triggerInstrument(first.toneName, '4n', Tone.now(), 0.8);
     onHighlight(first.midi);
 
     const t1 = window.setTimeout(() => {
       if (!this.synth) return;
-      this.synth.triggerAttackRelease(second.toneName, '4n', Tone.now(), 0.82);
+      this.triggerInstrument(second.toneName, '4n', Tone.now(), 0.82);
       onHighlight(second.midi);
     }, 320);
 
@@ -201,7 +297,7 @@ class RhodesAudioEngine {
         if (!this.synth) return;
         const isPeakOrEnd = index === notes.length - 1 || index === fullRun.length - 1;
         const velocity = isPeakOrEnd ? 0.84 : 0.74;
-        this.synth.triggerAttackRelease(note.toneName, isPeakOrEnd ? '4n.' : '8n.', Tone.now(), velocity);
+        this.triggerInstrument(note.toneName, isPeakOrEnd ? '4n.' : '8n.', Tone.now(), velocity);
         onHighlight(note.midi);
       }, index * stepMs);
       this.arpeggioTimers.push(timerId);
@@ -235,7 +331,7 @@ class RhodesAudioEngine {
         const now = Tone.now();
         chord.toneNames.forEach((note, nIdx) => {
           const vel = nIdx === 0 ? 0.8 : 0.66;
-          this.synth!.triggerAttackRelease(note, durationSec, now + nIdx * 0.012, vel);
+          this.triggerInstrument(note, durationSec, now + nIdx * 0.012, vel);
         });
         onStep(idx);
       }, idx * stepMs);
@@ -279,94 +375,139 @@ class RhodesAudioEngine {
     await this.ensureInitialized();
     this.stopStyleLoop();
 
+    // If loop will drive Click or Drums on rhythmBus, stop standalone metronome to keep single locked phase
+    if (this.accompanimentMode !== 'chords-only' && metronomeEngine.getIsRunning()) {
+      metronomeEngine.stop();
+    }
+
+    const timeSignature = metronomeEngine.getTimeSignature();
+    const meterSpec = getTimeSignatureSpec(timeSignature);
+    const stepsPerBar = meterSpec.totalEighths;
+
     this.activeLoopConfig = config;
+    this.activeLoopCallbacks = callbacks;
+    this.activeLoopBpm = bpm;
+    this.activeLoopTimeSig = timeSignature;
+
     const transport = Tone.getTransport();
     transport.bpm.value = bpm;
 
-    const totalSteps = Math.max(1, config.measures.length) * 8;
+    const totalSteps = Math.max(1, config.measures.length) * stepsPerBar;
     const steps = Array.from({ length: totalSteps }, (_, i) => i);
 
     const sequence = new Tone.Sequence<number>(
       (time, stepIndex) => {
         if (!this.synth || !this.activeLoopConfig || this.activeLoopConfig.measures.length === 0) return;
 
-        const barIndex = Math.floor(stepIndex / 8) % this.activeLoopConfig.measures.length;
-        const eighthInBar = stepIndex % 8;
-        const beatIndex = Math.floor(eighthInBar / 2);
+        const barIndex = Math.floor(stepIndex / stepsPerBar) % this.activeLoopConfig.measures.length;
+        const eighthInBar = stepIndex % stepsPerBar;
+        const beatIndex =
+          meterSpec.denominator === 4 ? Math.floor(eighthInBar / 2) : eighthInBar;
 
         const measure = this.activeLoopConfig.measures[barIndex];
         const toneNames = measure.toneNames;
         if (toneNames.length === 0) return;
 
-        if (eighthInBar % 2 === 0) {
+        // 1) Explicit Rhythm Bus triggers (completely separated from pianoBus)
+        if (this.accompanimentMode !== 'chords-only') {
+          const subdivision = metronomeEngine.getSubdivision();
+          const plan = getStepPlaybackPlan(meterSpec, eighthInBar, subdivision);
+
+          if (this.accompanimentMode === 'click') {
+            if (plan.clickLevel) {
+              metronomeEngine.triggerClickAt(time, plan.clickLevel);
+            }
+          } else if (this.accompanimentMode === 'drums') {
+            if (plan.hasKick) {
+              metronomeEngine.triggerKickAt(time);
+            }
+            if (plan.hasSnare) {
+              metronomeEngine.triggerSnareAt(time);
+            }
+            if (plan.hasHiHat) {
+              metronomeEngine.triggerClosedHiHatAt(
+                time,
+                plan.isDownbeat || plan.isSubgroupStart
+              );
+            }
+          }
+        }
+
+        // 2) Synchronized visual step highlight
+        if (meterSpec.denominator === 8 || eighthInBar % 2 === 0) {
           Tone.getDraw().schedule(() => {
             callbacks.onStep(barIndex, beatIndex);
           }, time);
         }
 
+        // 3) Piano chord playback on pianoBus (Beat 1 always sounds; 4/4 grooves keep rhythmic comping)
         const pattern = this.activeLoopConfig.groovePattern;
+        const isFourFour = meterSpec.id === '4/4';
 
-        if (pattern === 'simple') {
-          // Clean sustained study block chord on beat 1 with subtle warm spread
+        if (!isFourFour || pattern === 'simple') {
           if (eighthInBar === 0) {
+            const barDurationSec = Math.max(
+              0.42,
+              ((stepsPerBar * 30) / Math.max(40, this.activeLoopBpm)) * 0.88
+            );
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '2n.', time + i * 0.012, i === 0 ? 0.8 : 0.66);
+              this.triggerInstrument(n, barDurationSec, time + i * 0.012, i === 0 ? 0.8 : 0.66);
             });
           }
         } else if (pattern === 'funk') {
           if (eighthInBar === 0) {
-            this.synth.triggerAttackRelease(toneNames, '8n.', time, 0.76);
+            this.triggerInstrument(toneNames, '8n.', time, 0.76);
           } else if (eighthInBar === 3) {
             const upper = toneNames.slice(1);
-            this.synth.triggerAttackRelease(upper.length ? upper : toneNames, '16n', time, 0.65);
+            this.triggerInstrument(upper.length ? upper : toneNames, '16n', time, 0.65);
           } else if (eighthInBar === 6) {
-            this.synth.triggerAttackRelease(toneNames, '8n', time, 0.68);
+            this.triggerInstrument(toneNames, '8n', time, 0.68);
           }
         } else if (pattern === 'jazz') {
           if (eighthInBar === 0) {
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '4n.', time + i * 0.01, i === 0 ? 0.72 : 0.6);
+              this.triggerInstrument(n, '4n.', time + i * 0.01, i === 0 ? 0.72 : 0.6);
             });
           } else if (eighthInBar === 3) {
             const upper = toneNames.slice(1);
-            this.synth.triggerAttackRelease(upper.length ? upper : toneNames, '4n', time, 0.56);
+            this.triggerInstrument(upper.length ? upper : toneNames, '4n', time, 0.56);
           } else if (eighthInBar === 6) {
             const upper = toneNames.slice(1);
-            this.synth.triggerAttackRelease(upper.length ? upper : toneNames, '8n', time, 0.52);
+            this.triggerInstrument(upper.length ? upper : toneNames, '8n', time, 0.52);
           }
         } else if (pattern === 'gospel') {
           if (eighthInBar === 0) {
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '2n', time + i * 0.028, i === 0 ? 0.78 : 0.66);
+              this.triggerInstrument(n, '2n', time + i * 0.028, i === 0 ? 0.78 : 0.66);
             });
           } else if (eighthInBar === 4) {
             const upper = toneNames.slice(1);
-            this.synth.triggerAttackRelease(upper.length ? upper : toneNames, '4n.', time, 0.58);
+            this.triggerInstrument(upper.length ? upper : toneNames, '4n.', time, 0.58);
           } else if (eighthInBar === 7) {
             const top = toneNames.slice(-2);
-            this.synth.triggerAttackRelease(top, '16n', time, 0.48);
+            this.triggerInstrument(top, '16n', time, 0.48);
           }
         } else if (pattern === 'worship') {
           if (eighthInBar === 0) {
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '1m', time + i * 0.022, i === 0 ? 0.75 : 0.58);
+              this.triggerInstrument(n, '1m', time + i * 0.022, i === 0 ? 0.75 : 0.58);
             });
           } else if (eighthInBar === 3 && toneNames.length >= 3) {
-            this.synth.triggerAttackRelease(toneNames[toneNames.length - 1], '4n', time, 0.45);
+            this.triggerInstrument(toneNames[toneNames.length - 1], '4n', time, 0.45);
           } else if (eighthInBar === 5 && toneNames.length >= 3) {
-            this.synth.triggerAttackRelease(toneNames[toneNames.length - 2], '4n', time, 0.42);
+            this.triggerInstrument(toneNames[toneNames.length - 2], '4n', time, 0.42);
           }
         } else if (pattern === 'blues') {
           if (eighthInBar === 0) {
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '2n.', time + i * 0.036, i === 0 ? 0.8 : 0.64);
+              this.triggerInstrument(n, '2n.', time + i * 0.036, i === 0 ? 0.8 : 0.64);
             });
           } else if (eighthInBar === 4) {
             const upper = toneNames.slice(1);
-            this.synth.triggerAttackRelease(upper.length ? upper : toneNames, '4n.', time, 0.54);
+            this.triggerInstrument(upper.length ? upper : toneNames, '4n.', time, 0.54);
           } else if (eighthInBar === 7) {
             const top = toneNames.slice(-2);
-            this.synth.triggerAttackRelease(top, '8n', time + 0.03, 0.48);
+            this.triggerInstrument(top, '8n', time + 0.03, 0.48);
           }
         } else if (pattern === 'salsa') {
           const bass = toneNames[0];
@@ -375,21 +516,21 @@ class RhodesAudioEngine {
           const chordUpper = toneNames.slice(1);
 
           if (eighthInBar === 0) {
-            this.synth.triggerAttackRelease(upper.length ? upper : chordUpper, '16n', time, 0.68);
+            this.triggerInstrument(upper.length ? upper : chordUpper, '16n', time, 0.68);
           } else if (eighthInBar === 1) {
-            this.synth.triggerAttackRelease(mid.length ? mid : chordUpper, '16n', time, 0.62);
+            this.triggerInstrument(mid.length ? mid : chordUpper, '16n', time, 0.62);
           } else if (eighthInBar === 2) {
-            this.synth.triggerAttackRelease(upper.length ? upper : chordUpper, '16n', time, 0.66);
+            this.triggerInstrument(upper.length ? upper : chordUpper, '16n', time, 0.66);
           } else if (eighthInBar === 3) {
-            this.synth.triggerAttackRelease(bass, '8n.', time, 0.84);
-            this.synth.triggerAttackRelease(chordUpper.length ? chordUpper : toneNames, '8n', time, 0.72);
+            this.triggerInstrument(bass, '8n.', time, 0.84);
+            this.triggerInstrument(chordUpper.length ? chordUpper : toneNames, '8n', time, 0.72);
           } else if (eighthInBar === 5) {
-            this.synth.triggerAttackRelease(mid.length ? mid : chordUpper, '16n', time, 0.62);
+            this.triggerInstrument(mid.length ? mid : chordUpper, '16n', time, 0.62);
           } else if (eighthInBar === 6) {
-            this.synth.triggerAttackRelease(upper.length ? upper : chordUpper, '16n', time, 0.66);
+            this.triggerInstrument(upper.length ? upper : chordUpper, '16n', time, 0.66);
           } else if (eighthInBar === 7) {
-            this.synth.triggerAttackRelease(bass, '8n.', time, 0.82);
-            this.synth.triggerAttackRelease(chordUpper.length ? chordUpper : toneNames, '8n', time, 0.7);
+            this.triggerInstrument(bass, '8n.', time, 0.82);
+            this.triggerInstrument(chordUpper.length ? chordUpper : toneNames, '8n', time, 0.7);
           }
         } else if (pattern === 'cumbia') {
           const bass = toneNames[0];
@@ -398,18 +539,18 @@ class RhodesAudioEngine {
           const chopNotes = chordUpper.length ? chordUpper : toneNames;
 
           if (eighthInBar === 0) {
-            this.synth.triggerAttackRelease(bass, '8n.', time, 0.84);
+            this.triggerInstrument(bass, '8n.', time, 0.84);
           } else if (eighthInBar === 1) {
-            this.synth.triggerAttackRelease(chopNotes, '16n', time, 0.68);
+            this.triggerInstrument(chopNotes, '16n', time, 0.68);
           } else if (eighthInBar === 3) {
-            this.synth.triggerAttackRelease(fifthOrMid, '8n', time, 0.7);
-            this.synth.triggerAttackRelease(chopNotes, '16n', time, 0.64);
+            this.triggerInstrument(fifthOrMid, '8n', time, 0.7);
+            this.triggerInstrument(chopNotes, '16n', time, 0.64);
           } else if (eighthInBar === 4) {
-            this.synth.triggerAttackRelease(bass, '8n.', time, 0.8);
+            this.triggerInstrument(bass, '8n.', time, 0.8);
           } else if (eighthInBar === 5) {
-            this.synth.triggerAttackRelease(chopNotes, '16n', time, 0.7);
+            this.triggerInstrument(chopNotes, '16n', time, 0.7);
           } else if (eighthInBar === 7) {
-            this.synth.triggerAttackRelease(chopNotes, '16n', time, 0.64);
+            this.triggerInstrument(chopNotes, '16n', time, 0.64);
           }
         } else if (pattern === 'corrido') {
           const bass = toneNames[0];
@@ -417,21 +558,21 @@ class RhodesAudioEngine {
           const strumNotes = chordUpper.length ? chordUpper : toneNames;
 
           if (eighthInBar === 0) {
-            this.synth.triggerAttackRelease(bass, '4n', time, 0.86);
+            this.triggerInstrument(bass, '4n', time, 0.86);
           } else if (eighthInBar === 2) {
             strumNotes.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '8n', time + i * 0.012, 0.64);
+              this.triggerInstrument(n, '8n', time + i * 0.012, 0.64);
             });
           } else if (eighthInBar === 3) {
-            this.synth.triggerAttackRelease(strumNotes, '16n', time, 0.56);
+            this.triggerInstrument(strumNotes, '16n', time, 0.56);
           } else if (eighthInBar === 4) {
-            this.synth.triggerAttackRelease(bass, '8n.', time, 0.78);
+            this.triggerInstrument(bass, '8n.', time, 0.78);
           } else if (eighthInBar === 5) {
             strumNotes.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '8n', time + i * 0.012, 0.66);
+              this.triggerInstrument(n, '8n', time + i * 0.012, 0.66);
             });
           } else if (eighthInBar === 7) {
-            this.synth.triggerAttackRelease(strumNotes.slice(-2), '16n', time, 0.54);
+            this.triggerInstrument(strumNotes.slice(-2), '16n', time, 0.54);
           }
         } else if (pattern === 'pentecostal') {
           const bass = toneNames[0];
@@ -441,24 +582,24 @@ class RhodesAudioEngine {
           const driveChord = chordUpper.length ? chordUpper : toneNames;
 
           if (eighthInBar === 0) {
-            this.synth.triggerAttackRelease(bass, '8n', time, 0.86);
-            this.synth.triggerAttackRelease(upper.length ? upper : driveChord, '16n', time, 0.7);
+            this.triggerInstrument(bass, '8n', time, 0.86);
+            this.triggerInstrument(upper.length ? upper : driveChord, '16n', time, 0.7);
           } else if (eighthInBar === 1) {
-            this.synth.triggerAttackRelease(mid.length ? mid : driveChord, '16n', time, 0.64);
+            this.triggerInstrument(mid.length ? mid : driveChord, '16n', time, 0.64);
           } else if (eighthInBar === 2) {
-            this.synth.triggerAttackRelease(upper.length ? upper : driveChord, '16n', time, 0.72);
+            this.triggerInstrument(upper.length ? upper : driveChord, '16n', time, 0.72);
           } else if (eighthInBar === 3) {
-            this.synth.triggerAttackRelease(toneNames[2] ?? bass, '8n', time, 0.76);
-            this.synth.triggerAttackRelease(driveChord, '16n', time, 0.74);
+            this.triggerInstrument(toneNames[2] ?? bass, '8n', time, 0.76);
+            this.triggerInstrument(driveChord, '16n', time, 0.74);
           } else if (eighthInBar === 4) {
-            this.synth.triggerAttackRelease(bass, '8n', time, 0.84);
+            this.triggerInstrument(bass, '8n', time, 0.84);
           } else if (eighthInBar === 5) {
-            this.synth.triggerAttackRelease(driveChord, '16n', time, 0.74);
+            this.triggerInstrument(driveChord, '16n', time, 0.74);
           } else if (eighthInBar === 6) {
-            this.synth.triggerAttackRelease(mid.length ? mid : driveChord, '16n', time, 0.66);
+            this.triggerInstrument(mid.length ? mid : driveChord, '16n', time, 0.66);
           } else if (eighthInBar === 7) {
-            this.synth.triggerAttackRelease(bass, '8n', time, 0.82);
-            this.synth.triggerAttackRelease(upper.length ? upper : driveChord, '8n', time, 0.76);
+            this.triggerInstrument(bass, '8n', time, 0.82);
+            this.triggerInstrument(upper.length ? upper : driveChord, '8n', time, 0.76);
           }
         } else if (pattern === 'bolero') {
           const bass = toneNames[0];
@@ -468,18 +609,18 @@ class RhodesAudioEngine {
           if (eighthInBar === 0) {
             // Warm rolled Bolero/Filin entrance on beat 1
             toneNames.forEach((n, i) => {
-              this.synth!.triggerAttackRelease(n, '2n', time + i * 0.02, i === 0 ? 0.78 : 0.62);
+              this.triggerInstrument(n, '2n', time + i * 0.02, i === 0 ? 0.78 : 0.62);
             });
           } else if (eighthInBar === 3) {
             // Classic bolero syncopated anticipation ("and" of beat 2)
-            this.synth.triggerAttackRelease(chordUpper, '8n.', time, 0.5);
+            this.triggerInstrument(chordUpper, '8n.', time, 0.5);
           } else if (eighthInBar === 4) {
             // Tender bass pulse on beat 3
-            this.synth.triggerAttackRelease(bass, '4n', time, 0.7);
+            this.triggerInstrument(bass, '4n', time, 0.7);
           } else if (eighthInBar === 6) {
             // Soft upper-voice & bass lift on beat 4 leading into the next chord
-            this.synth.triggerAttackRelease(bass, '4n', time, 0.66);
-            this.synth.triggerAttackRelease(chordUpper, '4n', time + 0.014, 0.54);
+            this.triggerInstrument(bass, '4n', time, 0.66);
+            this.triggerInstrument(chordUpper, '4n', time + 0.014, 0.54);
           }
         }
       },
@@ -497,6 +638,7 @@ class RhodesAudioEngine {
   }
 
   public updateLoopBpm(bpm: number): void {
+    this.activeLoopBpm = bpm;
     Tone.getTransport().bpm.rampTo(bpm, 0.08);
   }
 
@@ -517,9 +659,11 @@ class RhodesAudioEngine {
       this.loopSequence.dispose();
       this.loopSequence = null;
     }
+    this.activeLoopCallbacks = null;
     if (this.synth) {
       this.synth.releaseAll();
     }
+    this.acousticSynth.releaseAll();
   }
 }
 

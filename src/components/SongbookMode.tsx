@@ -22,6 +22,7 @@ import { BaseLetter } from '../music/theory';
 import { GroovePatternId, rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
+import { ProgressionRhythmToggle } from './ProgressionRhythmToggle';
 
 interface SongbookModeProps {
   masterBpm: number;
@@ -556,6 +557,8 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
                   </>
                 )}
               </button>
+
+              <ProgressionRhythmToggle compact />
 
               {/* Interruptor Groove del Género vs Bloque Simple */}
               <div

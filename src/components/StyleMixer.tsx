@@ -5,6 +5,7 @@ import { BaseLetter } from '../music/theory';
 import { rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
 import { ColorLegend } from './ColorLegend';
+import { ProgressionRhythmToggle } from './ProgressionRhythmToggle';
 
 interface StyleMixerProps {
   onOpenRecommendedScale: (rootId: string, scaleId: string) => void;
@@ -262,6 +263,8 @@ export function StyleMixer({
                 </>
               )}
             </button>
+
+            <ProgressionRhythmToggle />
 
             <div className="space-y-0.5">
               <div className="text-base font-semibold text-white">
