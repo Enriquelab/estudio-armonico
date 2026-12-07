@@ -1,30 +1,43 @@
 import * as Tone from 'tone';
 
 /**
- * Single shared Web Audio API context with two strictly separated output buses
- * connected independently to audioCtx.destination:
+ * Single shared Web Audio API context initialized explicitly with
+ * `{ latencyHint: 'playback' }` for stable, underrun-free audio on Android / mobile Chrome.
  *
- * - pianoBus  : Exclusive to Rhodes and Acoustic Piano (never carries drums/click)
- * - rhythmBus : Exclusive to Click and Drums (Kick, Snare, Hi-Hat), completely
- *               bypassing all piano filters, envelopes, chorus, tremolo, and reverb.
+ * All global audio effects are created ONCE on this shared master graph (never per note):
  *
- * Anti-click discipline for Chrome Mobile / Android & desktop browsers:
- * - Strictly ONE shared AudioContext instance across the entire application.
- * - Standardized 10 ms fade-in and 15 ms fade-out gain ramps on all voices & bus changes.
- * - Safe scheduling lookahead (12 ms) so Chrome Mobile never receives attack ramps in the past.
- * - Never abruptly cuts active gain to 0; always holds current value and glides linearly to 0.
+ * - Master output stage:
+ *     masterGain -> soft DynamicsCompressorNode -> audioCtx.destination
+ *
+ * - Piano master chain (strictly isolated from rhythmBus):
+ *     rhodesBus (shared subtle tremolo) ----+
+ *                                           +-> pianoBus (mute/volume) -> warmthShelf -> lowpass -> masterGain
+ *     acousticBus --------------------------+         ^
+ *     pianoAmbienceSend -> lightweight shared room ---+
+ *
+ * - Rhythm master chain (strictly bypasses all piano filters/tremolo/ambience):
+ *     snareNoiseBus (shared bandpass + highpass) --+
+ *     hiHatNoiseBus (shared highpass) -------------+-> rhythmBus -> masterGain
+ *     kick / click / snare body -------------------+
  */
 
 export const AUDIO_FADE_IN_SEC = 0.01; // 10 ms smooth fade-in
 export const AUDIO_FADE_OUT_SEC = 0.015; // 15 ms smooth fade-out
-export const AUDIO_LOOKAHEAD_SEC = 0.012; // 12 ms Chrome Mobile safe scheduling lead-time
+export const AUDIO_LOOKAHEAD_SEC = 0.02; // 20 ms safe Android playback-buffer lead time
 export const AUDIO_POST_FADE_STOP_MARGIN_SEC = 0.015; // stop oscillator after gain reaches 0
 
 interface SharedBusState {
   ctx: AudioContext | null;
+  masterGain: GainNode | null;
+  masterCompressor: DynamicsCompressorNode | null;
   pianoBus: GainNode | null;
+  rhodesBus: GainNode | null;
+  acousticBus: GainNode | null;
+  pianoAmbienceSend: GainNode | null;
   rhythmBus: GainNode | null;
-  rhythmCompressor: DynamicsCompressorNode | null;
+  snareNoiseBus: GainNode | null;
+  hiHatNoiseBus: GainNode | null;
+  tremoloLfo: OscillatorNode | null;
   pianoMuted: boolean;
   pianoVolume: number;
   rhythmVolume: number;
@@ -32,13 +45,22 @@ interface SharedBusState {
 
 const state: SharedBusState = {
   ctx: null,
+  masterGain: null,
+  masterCompressor: null,
   pianoBus: null,
+  rhodesBus: null,
+  acousticBus: null,
+  pianoAmbienceSend: null,
   rhythmBus: null,
-  rhythmCompressor: null,
+  snareNoiseBus: null,
+  hiHatNoiseBus: null,
+  tremoloLfo: null,
   pianoMuted: false,
   pianoVolume: 0.85,
-  rhythmVolume: 0.74, // Clearly audible (0.6 - 0.8 range) alongside piano chords
+  rhythmVolume: 0.68,
 };
+
+let hasConfiguredPlaybackContext = false;
 
 /**
  * Returns a safe AudioContext start timestamp with enough lead time so Chrome Mobile
@@ -91,15 +113,25 @@ export function smoothRampParam(
 }
 
 function resolveRawAudioContext(): AudioContext {
-  const raw = Tone.getContext().rawContext as unknown as AudioContext;
-  return raw;
+  if (!hasConfiguredPlaybackContext) {
+    hasConfiguredPlaybackContext = true;
+    // Explicitly initialize the single AudioContext with { latencyHint: 'playback' }
+    // for a wider, stable hardware buffer on mobile Chrome / Android devices.
+    const playbackContext = new Tone.Context({
+      latencyHint: 'playback',
+      lookAhead: 0.12,
+      updateInterval: 0.05,
+    });
+    Tone.setContext(playbackContext, true);
+  }
+  return Tone.getContext().rawContext as unknown as AudioContext;
 }
 
 export async function ensureSharedAudioRunning(): Promise<AudioContext> {
+  const ctx = getSharedAudioContext();
   if (Tone.getContext().state !== 'running') {
     await Tone.start();
   }
-  const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') {
     await ctx.resume();
   }
@@ -109,31 +141,152 @@ export async function ensureSharedAudioRunning(): Promise<AudioContext> {
 export function getSharedAudioContext(): AudioContext {
   const raw = resolveRawAudioContext();
   if (state.ctx !== raw) {
+    if (state.tremoloLfo) {
+      try {
+        state.tremoloLfo.stop();
+        state.tremoloLfo.disconnect();
+      } catch {
+        // Ignore
+      }
+      state.tremoloLfo = null;
+    }
+
     state.ctx = raw;
     const now = raw.currentTime;
+
+    // 1. Master soft DynamicsCompressorNode right before audioCtx.destination
+    // Prevents digital clipping when multiple chord voices + drums sum together.
+    const masterCompressor = raw.createDynamicsCompressor();
+    masterCompressor.threshold.setValueAtTime(-16, now);
+    masterCompressor.knee.setValueAtTime(20, now);
+    masterCompressor.ratio.setValueAtTime(4, now);
+    masterCompressor.attack.setValueAtTime(0.008, now);
+    masterCompressor.release.setValueAtTime(0.18, now);
+    masterCompressor.connect(raw.destination);
+    state.masterCompressor = masterCompressor;
+
+    const masterGain = raw.createGain();
+    masterGain.gain.setValueAtTime(0, now);
+    masterGain.gain.linearRampToValueAtTime(0.88, now + AUDIO_FADE_IN_SEC);
+    masterGain.connect(masterCompressor);
+    state.masterGain = masterGain;
+
+    // 2. Shared Piano Bus & Global Piano Effects (created ONCE)
+    const pianoLowpass = raw.createBiquadFilter();
+    pianoLowpass.type = 'lowpass';
+    pianoLowpass.frequency.setValueAtTime(3300, now);
+    pianoLowpass.Q.setValueAtTime(0.65, now);
+    pianoLowpass.connect(masterGain);
+
+    const pianoWarmthShelf = raw.createBiquadFilter();
+    pianoWarmthShelf.type = 'lowshelf';
+    pianoWarmthShelf.frequency.setValueAtTime(220, now);
+    pianoWarmthShelf.gain.setValueAtTime(1.5, now);
+    pianoWarmthShelf.connect(pianoLowpass);
 
     const pianoBus = raw.createGain();
     pianoBus.gain.setValueAtTime(0, now);
     if (!state.pianoMuted) {
       pianoBus.gain.linearRampToValueAtTime(state.pianoVolume, now + AUDIO_FADE_IN_SEC);
     }
-    pianoBus.connect(raw.destination);
+    pianoBus.connect(pianoWarmthShelf);
     state.pianoBus = pianoBus;
 
-    const rhythmCompressor = raw.createDynamicsCompressor();
-    rhythmCompressor.threshold.setValueAtTime(-10, now);
-    rhythmCompressor.knee.setValueAtTime(12, now);
-    rhythmCompressor.ratio.setValueAtTime(3.5, now);
-    rhythmCompressor.attack.setValueAtTime(0.004, now);
-    rhythmCompressor.release.setValueAtTime(0.12, now);
-    rhythmCompressor.connect(raw.destination);
-    state.rhythmCompressor = rhythmCompressor;
+    // Lightweight shared studio-room ambience using 2 short filtered delay taps
+    // (dramatically lower CPU than stereo FFT ConvolverNode on Android Chrome)
+    const pianoAmbienceSend = raw.createGain();
+    pianoAmbienceSend.gain.setValueAtTime(0.16, now);
 
+    const roomDamp = raw.createBiquadFilter();
+    roomDamp.type = 'lowpass';
+    roomDamp.frequency.setValueAtTime(2100, now);
+
+    const delayA = raw.createDelay(0.1);
+    delayA.delayTime.setValueAtTime(0.031, now);
+    const fbA = raw.createGain();
+    fbA.gain.setValueAtTime(0.24, now);
+
+    const delayB = raw.createDelay(0.1);
+    delayB.delayTime.setValueAtTime(0.047, now);
+    const fbB = raw.createGain();
+    fbB.gain.setValueAtTime(0.22, now);
+
+    const roomReturn = raw.createGain();
+    roomReturn.gain.setValueAtTime(0.5, now);
+
+    pianoAmbienceSend.connect(roomDamp);
+    roomDamp.connect(delayA);
+    roomDamp.connect(delayB);
+    delayA.connect(fbA);
+    fbA.connect(delayA);
+    delayB.connect(fbB);
+    fbB.connect(delayB);
+    delayA.connect(roomReturn);
+    delayB.connect(roomReturn);
+    roomReturn.connect(pianoBus);
+    state.pianoAmbienceSend = pianoAmbienceSend;
+
+    // Shared Rhodes Bus with single gentle vintage tremolo stage (created ONCE)
+    const rhodesTremoloGain = raw.createGain();
+    rhodesTremoloGain.gain.setValueAtTime(0.93, now);
+    rhodesTremoloGain.connect(pianoBus);
+
+    const tremoloLfo = raw.createOscillator();
+    tremoloLfo.type = 'sine';
+    tremoloLfo.frequency.setValueAtTime(4.0, now);
+    const tremoloDepth = raw.createGain();
+    tremoloDepth.gain.setValueAtTime(0.06, now);
+    tremoloLfo.connect(tremoloDepth);
+    tremoloDepth.connect(rhodesTremoloGain.gain);
+    tremoloLfo.start(now);
+    state.tremoloLfo = tremoloLfo;
+
+    const rhodesBus = raw.createGain();
+    rhodesBus.gain.setValueAtTime(0.9, now);
+    rhodesBus.connect(rhodesTremoloGain);
+    state.rhodesBus = rhodesBus;
+
+    // Shared Acoustic Piano Bus (created ONCE)
+    const acousticBus = raw.createGain();
+    acousticBus.gain.setValueAtTime(0.92, now);
+    acousticBus.connect(pianoBus);
+    state.acousticBus = acousticBus;
+
+    // 3. Shared Rhythm Bus & Global Drum Filter Sub-Buses (created ONCE, bypassing piano FX)
     const rhythmBus = raw.createGain();
     rhythmBus.gain.setValueAtTime(0, now);
     rhythmBus.gain.linearRampToValueAtTime(state.rhythmVolume, now + AUDIO_FADE_IN_SEC);
-    rhythmBus.connect(rhythmCompressor);
+    rhythmBus.connect(masterGain);
     state.rhythmBus = rhythmBus;
+
+    // Shared Snare noise filter chain (eliminates per-hit BiquadFilter allocations)
+    const snareBandpass = raw.createBiquadFilter();
+    snareBandpass.type = 'bandpass';
+    snareBandpass.frequency.setValueAtTime(1950, now);
+    snareBandpass.Q.setValueAtTime(0.85, now);
+
+    const snareHighpass = raw.createBiquadFilter();
+    snareHighpass.type = 'highpass';
+    snareHighpass.frequency.setValueAtTime(950, now);
+
+    const snareNoiseBus = raw.createGain();
+    snareNoiseBus.gain.setValueAtTime(1, now);
+    snareNoiseBus.connect(snareBandpass);
+    snareBandpass.connect(snareHighpass);
+    snareHighpass.connect(rhythmBus);
+    state.snareNoiseBus = snareNoiseBus;
+
+    // Shared Hi-Hat noise filter chain (eliminates per-hit BiquadFilter allocations)
+    const hiHatHighpass = raw.createBiquadFilter();
+    hiHatHighpass.type = 'highpass';
+    hiHatHighpass.frequency.setValueAtTime(7000, now);
+    hiHatHighpass.Q.setValueAtTime(0.7, now);
+
+    const hiHatNoiseBus = raw.createGain();
+    hiHatNoiseBus.gain.setValueAtTime(1, now);
+    hiHatNoiseBus.connect(hiHatHighpass);
+    hiHatHighpass.connect(rhythmBus);
+    state.hiHatNoiseBus = hiHatNoiseBus;
   }
   return state.ctx;
 }
@@ -143,9 +296,34 @@ export function getPianoBus(): GainNode {
   return state.pianoBus!;
 }
 
+export function getRhodesBus(): GainNode {
+  getSharedAudioContext();
+  return state.rhodesBus!;
+}
+
+export function getAcousticPianoBus(): GainNode {
+  getSharedAudioContext();
+  return state.acousticBus!;
+}
+
+export function getPianoAmbienceSend(): GainNode {
+  getSharedAudioContext();
+  return state.pianoAmbienceSend!;
+}
+
 export function getRhythmBus(): GainNode {
   getSharedAudioContext();
   return state.rhythmBus!;
+}
+
+export function getSnareNoiseBus(): GainNode {
+  getSharedAudioContext();
+  return state.snareNoiseBus!;
+}
+
+export function getHiHatNoiseBus(): GainNode {
+  getSharedAudioContext();
+  return state.hiHatNoiseBus!;
 }
 
 export function setPianoBusMuted(muted: boolean): void {

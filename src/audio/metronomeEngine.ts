@@ -2,9 +2,11 @@ import {
   AUDIO_FADE_OUT_SEC,
   AUDIO_POST_FADE_STOP_MARGIN_SEC,
   ensureSharedAudioRunning,
+  getHiHatNoiseBus,
   getRhythmBus,
   getSafeStartTime,
   getSharedAudioContext,
+  getSnareNoiseBus,
 } from './audioBuses';
 
 export type MetronomeTimeSignatureId = '2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8' | '9/8';
@@ -481,27 +483,27 @@ class PrecisionMetronomeEngine {
 
     let startFreq = 860;
     let endFreq = 620;
-    let peakGain = 0.34;
+    let peakGain = 0.26;
     let decaySec = 0.036;
 
     if (level === 'strong') {
       startFreq = 1560;
       endFreq = 1180;
-      peakGain = 0.56;
+      peakGain = 0.42;
       decaySec = 0.048;
     } else if (level === 'subgroup') {
       startFreq = 1180;
       endFreq = 880;
-      peakGain = 0.42;
+      peakGain = 0.32;
       decaySec = 0.042;
     } else if (level === 'subdivision') {
       startFreq = 680;
       endFreq = 510;
-      peakGain = 0.2;
+      peakGain = 0.16;
       decaySec = 0.026;
     }
 
-    const attackEnd = safeTime + 0.006;
+    const attackEnd = safeTime + 0.008;
     const tailEnd = attackEnd + decaySec;
     const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
 
@@ -550,7 +552,7 @@ class PrecisionMetronomeEngine {
     osc.frequency.exponentialRampToValueAtTime(45, safeTime + 0.095);
 
     gain.gain.setValueAtTime(0, safeTime);
-    gain.gain.linearRampToValueAtTime(0.72, attackEnd);
+    gain.gain.linearRampToValueAtTime(0.56, attackEnd);
     gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
     gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
@@ -570,48 +572,37 @@ class PrecisionMetronomeEngine {
   }
 
   /**
-   * Public sample-accurate Snare trigger (filtered white noise + ~180 Hz body) routed exclusively to rhythmBus
+   * Public sample-accurate Snare trigger routed through the shared snareNoiseBus + rhythmBus
+   * (zero per-hit BiquadFilterNode allocations for Android audio-thread stability).
    */
   public triggerSnareAt(time: number): void {
     const res = this.ensureAudioResources();
     if (!res || !this.noiseBuffer) return;
     const { ctx, rhythmBus } = res;
+    const snareNoiseBus = getSnareNoiseBus();
     const safeTime = getSafeStartTime(ctx, time);
 
-    // 1) Filtered white noise snap
+    // 1) Filtered white noise snap via shared global snareNoiseBus
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
-
-    const noiseFilter = ctx.createBiquadFilter();
-    noiseFilter.type = 'bandpass';
-    noiseFilter.frequency.setValueAtTime(1950, safeTime);
-    noiseFilter.Q.setValueAtTime(0.85, safeTime);
-
-    const noiseHighpass = ctx.createBiquadFilter();
-    noiseHighpass.type = 'highpass';
-    noiseHighpass.frequency.setValueAtTime(950, safeTime);
 
     const noiseTailEnd = safeTime + 0.14;
     const noiseZeroEnd = noiseTailEnd + AUDIO_FADE_OUT_SEC;
 
     const noiseGain = ctx.createGain();
     noiseGain.gain.setValueAtTime(0, safeTime);
-    noiseGain.gain.linearRampToValueAtTime(0.4, safeTime + 0.006);
+    noiseGain.gain.linearRampToValueAtTime(0.3, safeTime + 0.008);
     noiseGain.gain.exponentialRampToValueAtTime(0.0008, noiseTailEnd);
     noiseGain.gain.linearRampToValueAtTime(0, noiseZeroEnd);
 
-    noiseSource.connect(noiseFilter);
-    noiseFilter.connect(noiseHighpass);
-    noiseHighpass.connect(noiseGain);
-    noiseGain.connect(rhythmBus);
+    noiseSource.connect(noiseGain);
+    noiseGain.connect(snareNoiseBus);
 
     noiseSource.start(safeTime);
     noiseSource.stop(noiseZeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
     noiseSource.onended = () => {
       try {
         noiseSource.disconnect();
-        noiseFilter.disconnect();
-        noiseHighpass.disconnect();
         noiseGain.disconnect();
       } catch {
         // Ignore
@@ -630,7 +621,7 @@ class PrecisionMetronomeEngine {
     bodyOsc.frequency.exponentialRampToValueAtTime(140, safeTime + 0.065);
 
     bodyGain.gain.setValueAtTime(0, safeTime);
-    bodyGain.gain.linearRampToValueAtTime(0.32, safeTime + 0.006);
+    bodyGain.gain.linearRampToValueAtTime(0.24, safeTime + 0.008);
     bodyGain.gain.exponentialRampToValueAtTime(0.0008, bodyTailEnd);
     bodyGain.gain.linearRampToValueAtTime(0, bodyZeroEnd);
 
@@ -650,26 +641,23 @@ class PrecisionMetronomeEngine {
   }
 
   /**
-   * Public sample-accurate Closed Hi-Hat trigger (~7000 Hz highpass noise) routed exclusively to rhythmBus
+   * Public sample-accurate Closed Hi-Hat trigger routed through the shared hiHatNoiseBus
+   * (zero per-hit BiquadFilterNode allocations for Android audio-thread stability).
    */
   public triggerClosedHiHatAt(time: number, accented: boolean): void {
     const res = this.ensureAudioResources();
     if (!res || !this.noiseBuffer) return;
-    const { ctx, rhythmBus } = res;
+    const { ctx } = res;
+    const hiHatNoiseBus = getHiHatNoiseBus();
     const safeTime = getSafeStartTime(ctx, time);
 
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
 
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.setValueAtTime(7000, safeTime);
-    highpass.Q.setValueAtTime(0.7, safeTime);
-
     const gain = ctx.createGain();
-    const peak = accented ? 0.26 : 0.17;
+    const peak = accented ? 0.18 : 0.12;
     const decaySec = accented ? 0.044 : 0.032;
-    const attackEnd = safeTime + 0.005;
+    const attackEnd = safeTime + 0.006;
     const tailEnd = attackEnd + decaySec;
     const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
 
@@ -678,16 +666,14 @@ class PrecisionMetronomeEngine {
     gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
     gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
-    noiseSource.connect(highpass);
-    highpass.connect(gain);
-    gain.connect(rhythmBus);
+    noiseSource.connect(gain);
+    gain.connect(hiHatNoiseBus);
 
     noiseSource.start(safeTime);
     noiseSource.stop(zeroEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC);
     noiseSource.onended = () => {
       try {
         noiseSource.disconnect();
-        highpass.disconnect();
         gain.disconnect();
       } catch {
         // Ignore
