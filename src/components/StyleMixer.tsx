@@ -190,7 +190,7 @@ export function StyleMixer({
 
   return (
     <div className="space-y-8">
-      {/* Selector de Estilos (10 géneros en 2 filas equilibradas de 5 en escritorio) */}
+      {/* Selector de Estilos (13 géneros) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
@@ -201,7 +201,7 @@ export function StyleMixer({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
           {STYLE_PRESETS.map((style) => {
             const isSelected = style.id === selectedStyleId;
             return (
@@ -328,7 +328,11 @@ export function StyleMixer({
             </div>
 
             <div
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"
+              className={`grid gap-2.5 ${
+                preset.typicalProgressions.length === 2
+                  ? 'grid-cols-1 sm:grid-cols-2'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+              }`}
               role="group"
               aria-label={`Progresiones típicas de ${preset.name}`}
             >

@@ -61,7 +61,7 @@ export const STUDIO_MODULES: StudioModuleCard[] = [
   {
     id: 'composers',
     title: 'Compositores',
-    description: 'Análisis armónico interactivo de 12 maestros de la música.',
+    description: 'Análisis armónico interactivo de 16 maestros de la música.',
     icon: Award,
   },
   {

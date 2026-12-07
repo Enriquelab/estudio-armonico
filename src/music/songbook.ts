@@ -1,4 +1,4 @@
-import { StyleId } from './styles';
+import { StylePreset } from './styles';
 import {
   buildVoicedNote,
   KEYBOARD_END_MIDI,
@@ -6,7 +6,8 @@ import {
   VoicedNote,
 } from './theory';
 
-export type SongGenreFilter = 'todos' | StyleId;
+export type SongGenreId = Exclude<StylePreset['groovePattern'], 'simple'>;
+export type SongGenreFilter = 'todos' | SongGenreId;
 
 export interface SongGenreOption {
   id: SongGenreFilter;
@@ -163,7 +164,7 @@ export interface SongEntry {
   id: string;
   title: string;
   artist: string;
-  genre: StyleId;
+  genre: SongGenreId;
   genreLabel: string;
   tonicPc: number; // 0=C .. 11=B
   keyMode: 'major' | 'minor';

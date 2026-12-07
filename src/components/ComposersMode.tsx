@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Lightbulb, Play, Sparkles, Square, Volume2 } from 'lucide-react';
-import { COMPOSER_PROFILES, ComposerProfile } from '../music/composers';
+import {
+  ArrowRight,
+  Lightbulb,
+  ListMusic,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Volume2,
+} from 'lucide-react';
+import {
+  COMPOSER_PROFILES,
+  ComposerCharacteristicScale,
+  ComposerProfile,
+  resolveCharacteristicScale,
+} from '../music/composers';
 import { BaseLetter, NOTE_COLORS } from '../music/theory';
 import { GroovePatternId, rhodesEngine } from '../audio/rhodesEngine';
 import { PianoKeyboard } from './PianoKeyboard';
@@ -43,6 +57,10 @@ export function ComposersMode({
   const [currentBeat, setCurrentBeat] = useState<number>(0);
   const [useStyleGroove, setUseStyleGroove] = useState<boolean>(true);
 
+  const [activeScaleId, setActiveScaleId] = useState<string | null>(null);
+  const [isPlayingScale, setIsPlayingScale] = useState<boolean>(false);
+  const [scaleHighlightMidi, setScaleHighlightMidi] = useState<number | null>(null);
+
   const selectedComposer: ComposerProfile = useMemo(() => {
     return (
       COMPOSER_PROFILES.find((composer) => composer.id === selectedComposerId) ??
@@ -52,12 +70,30 @@ export function ComposersMode({
 
   const activeChord = selectedComposer.chords[activeChordIndex] ?? selectedComposer.chords[0];
 
+  const activeScaleDef: ComposerCharacteristicScale | null = useMemo(() => {
+    if (!activeScaleId) return null;
+    return (
+      selectedComposer.characteristicScales.find((sc) => sc.id === activeScaleId) ?? null
+    );
+  }, [activeScaleId, selectedComposer]);
+
+  const activeScaleResolved = useMemo(() => {
+    if (!activeScaleDef) return null;
+    return resolveCharacteristicScale(activeScaleDef);
+  }, [activeScaleDef]);
+
   useEffect(() => {
     return () => {
       rhodesEngine.stopStyleLoop();
       rhodesEngine.cancelArpeggio();
     };
   }, []);
+
+  const stopScalePlayback = () => {
+    rhodesEngine.cancelArpeggio();
+    setIsPlayingScale(false);
+    setScaleHighlightMidi(null);
+  };
 
   const buildLoopConfig = (composer: ComposerProfile, withStyleGroove: boolean) => {
     const pattern: GroovePatternId =
@@ -76,6 +112,8 @@ export function ComposersMode({
       setIsPlaying(false);
       setCurrentBeat(0);
     }
+    stopScalePlayback();
+    setActiveScaleId(null);
     setSelectedComposerId(composer.id);
     setActiveChordIndex(0);
     const firstChord = composer.chords[0];
@@ -93,6 +131,8 @@ export function ComposersMode({
       setIsPlaying(false);
       setCurrentBeat(0);
     }
+    stopScalePlayback();
+    setActiveScaleId(null);
     setActiveChordIndex(index);
     const chord = selectedComposer.chords[index];
     if (chord) {
@@ -104,6 +144,9 @@ export function ComposersMode({
   };
 
   const handleTogglePlay = async () => {
+    stopScalePlayback();
+    setActiveScaleId(null);
+
     if (isPlaying) {
       rhodesEngine.stopStyleLoop();
       setIsPlaying(false);
@@ -134,12 +177,37 @@ export function ComposersMode({
     }
   };
 
+  const playCharacteristicScale = (scale: ComposerCharacteristicScale) => {
+    if (isPlaying) {
+      rhodesEngine.stopStyleLoop();
+      setIsPlaying(false);
+      setCurrentBeat(0);
+    }
+    stopScalePlayback();
+    setActiveScaleId(scale.id);
+    const { notes } = resolveCharacteristicScale(scale);
+    setIsPlayingScale(true);
+    void rhodesEngine.playScaleRun(
+      notes.map((n) => ({ midi: n.midi, toneName: n.toneName })),
+      (midi) => setScaleHighlightMidi(midi),
+      () => {
+        setIsPlayingScale(false);
+        setScaleHighlightMidi(null);
+      },
+      210
+    );
+  };
+
   const chordGridClass =
-    selectedComposer.chords.length === 5
+    selectedComposer.chords.length === 5 || selectedComposer.chords.length === 10
       ? 'grid-cols-2 sm:grid-cols-5'
       : selectedComposer.chords.length === 6
         ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
-        : 'grid-cols-2 sm:grid-cols-4';
+        : selectedComposer.chords.length === 9
+          ? 'grid-cols-2 sm:grid-cols-3'
+          : 'grid-cols-2 sm:grid-cols-4';
+
+  const keyboardActiveNotes = activeScaleResolved ? activeScaleResolved.notes : activeChord.notes;
 
   return (
     <div className="space-y-7">
@@ -147,28 +215,30 @@ export function ComposersMode({
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1D212C] pb-5">
         <div className="space-y-1.5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E5A93B]">
-            Análisis Armónico de 12 Maestros
+            Análisis Armónico de 16 Maestros
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Compositores y su Lenguaje Armónico
           </h1>
           <p className="text-sm text-zinc-400 max-w-2xl">
-            Explora el ADN armónico, un recurso práctico aplicable al teclado y la progresión
-            característica de cada maestro con voicings listos para sonar en el piano Rhodes.
+            Explora el ADN armónico, un recurso práctico aplicable al teclado, las escalas
+            características y la progresión de cada maestro con voicings listos para sonar en el
+            piano Rhodes.
           </p>
         </div>
 
         <div className="text-xs text-zinc-400 font-mono shrink-0">
-          {COMPOSER_PROFILES.length} maestros · Toca cada acorde o reproduce el ciclo completo
+          {COMPOSER_PROFILES.length} maestros · Toca cada acorde o escucha su escala característica
         </div>
       </section>
 
-      {/* Selector de 12 Compositores */}
+      {/* Selector de 16 Compositores (cuadrícula simétrica 4x4 en escritorio) */}
       <section aria-label="Selector de compositores" className="space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {COMPOSER_PROFILES.map((composer, idx) => {
             const isSelected = composer.id === selectedComposer.id;
             const firstRoot = composer.chords[0]?.rootLetter ?? 'C';
+            const isFirstAccidental = Boolean(composer.chords[0]?.notes[0]?.isAccidental);
             return (
               <button
                 key={composer.id}
@@ -186,7 +256,9 @@ export function ComposersMode({
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <span
-                    className={`w-2.5 h-2.5 rounded-[3px] border ${NOTE_SWATCH_CLASS[firstRoot]} shrink-0`}
+                    className={`w-2.5 h-2.5 rounded-[3px] border ${NOTE_SWATCH_CLASS[firstRoot]} ${
+                      isFirstAccidental ? NOTE_HATCH_CLASS[firstRoot] : ''
+                    } shrink-0`}
                     aria-hidden="true"
                   />
                 </div>
@@ -380,7 +452,7 @@ export function ComposersMode({
 
           <div className={`grid ${chordGridClass} gap-3`}>
             {selectedComposer.chords.map((step, index) => {
-              const isActive = index === activeChordIndex;
+              const isActive = !activeScaleDef && index === activeChordIndex;
               const rootSpec = NOTE_COLORS[step.rootLetter];
               return (
                 <button
@@ -415,6 +487,94 @@ export function ComposersMode({
             })}
           </div>
         </div>
+
+        {/* Escala Característica (Ver en Teclado) */}
+        <div className="rounded-xl bg-[#0F1117] border border-[#222634] p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ListMusic className="w-4 h-4 text-[#E5A93B] shrink-0" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-white">
+                Escala Característica (Ver en Teclado)
+              </h3>
+            </div>
+            <span className="text-xs text-zinc-400">
+              Presiona una escala para iluminarla en colores y escucharla nota por nota
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {selectedComposer.characteristicScales.map((scale) => {
+              const isSelectedScale = activeScaleId === scale.id;
+              return (
+                <button
+                  key={scale.id}
+                  type="button"
+                  onClick={() => playCharacteristicScale(scale)}
+                  aria-pressed={isSelectedScale}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] ${
+                    isSelectedScale
+                      ? 'bg-[#E5A93B] border-[#E5A93B] text-[#0B0C10]'
+                      : 'bg-[#151822] border-[#2C3245] text-zinc-100 hover:border-[#E5A93B]/70 hover:bg-[#1B1F2C]'
+                  }`}
+                >
+                  <Play
+                    className={`w-3.5 h-3.5 fill-current shrink-0 ${
+                      isSelectedScale ? 'text-[#0B0C10]' : 'text-[#E5A93B]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{scale.label}</span>
+                </button>
+              );
+            })}
+
+            {activeScaleDef && (
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() =>
+                    isPlayingScale
+                      ? stopScalePlayback()
+                      : playCharacteristicScale(activeScaleDef)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#191D28] border border-[#32384C] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#E5A93B] transition-colors cursor-pointer"
+                >
+                  {isPlayingScale ? (
+                    <>
+                      <Square className="w-3 h-3 fill-current text-red-400" aria-hidden="true" />
+                      <span>Detener</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5 text-[#E5A93B]" aria-hidden="true" />
+                      <span>Escuchar de nuevo</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopScalePlayback();
+                    setActiveScaleId(null);
+                  }}
+                  className="px-3 py-2 rounded-lg bg-[#12151E] border border-[#252A38] text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                >
+                  Ver acorde
+                </button>
+              </div>
+            )}
+          </div>
+
+          {activeScaleDef && activeScaleResolved && (
+            <div className="pt-2 border-t border-[#1D212E] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-300">
+              <span>{activeScaleDef.contextTip}</span>
+              <span className="font-mono text-[#E5A93B] shrink-0">
+                Fórmula: {activeScaleResolved.formula}
+              </span>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Teclado Rhodes de 3 Octavas Sincronizado */}
@@ -423,18 +583,33 @@ export function ComposersMode({
         className="rounded-2xl bg-[#13151C] border border-[#232734] p-4 sm:p-6 space-y-4"
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-xl font-bold font-mono text-white">{activeChord.symbol}</span>
-            <span className="text-sm font-mono text-[#E5A93B]">{activeChord.roman}</span>
-            <span className="text-xs text-zinc-400">
-              Fórmula: <span className="font-mono text-zinc-200">{activeChord.formula}</span>
-            </span>
-          </div>
+          {activeScaleDef && activeScaleResolved ? (
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-lg sm:text-xl font-bold text-white">
+                {activeScaleDef.label}
+              </span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#E5A93B]">
+                Escala Característica
+              </span>
+              <span className="text-xs text-zinc-400">
+                Fórmula:{' '}
+                <span className="font-mono text-zinc-200">{activeScaleResolved.formula}</span>
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-xl font-bold font-mono text-white">{activeChord.symbol}</span>
+              <span className="text-sm font-mono text-[#E5A93B]">{activeChord.roman}</span>
+              <span className="text-xs text-zinc-400">
+                Fórmula: <span className="font-mono text-zinc-200">{activeChord.formula}</span>
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
-            {activeChord.notes.map((note) => (
+            {keyboardActiveNotes.map((note, idx) => (
               <span
-                key={`${note.midi}-${note.degree}`}
+                key={`${note.midi}-${note.degree}-${idx}`}
                 className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0F1117] border border-[#252A38] text-xs"
               >
                 <span
@@ -448,18 +623,29 @@ export function ComposersMode({
               </span>
             ))}
 
-            <button
-              type="button"
-              onClick={() => handleChordClick(activeChordIndex)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#191D28] border border-[#2D3346] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#454E68] transition-colors cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-[#E5A93B]" aria-hidden="true" />
-              <span>Escuchar</span>
-            </button>
+            {activeScaleDef ? (
+              <button
+                type="button"
+                onClick={() => playCharacteristicScale(activeScaleDef)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#191D28] border border-[#2D3346] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#454E68] transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[#E5A93B]" aria-hidden="true" />
+                <span>Escuchar escala</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleChordClick(activeChordIndex)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#191D28] border border-[#2D3346] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#454E68] transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[#E5A93B]" aria-hidden="true" />
+                <span>Escuchar</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <PianoKeyboard activeNotes={activeChord.notes} arpeggioMidi={null} />
+        <PianoKeyboard activeNotes={keyboardActiveNotes} arpeggioMidi={scaleHighlightMidi} />
 
         <ColorLegend />
       </section>

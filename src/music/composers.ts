@@ -1,5 +1,6 @@
 import { BaseLetter, buildVoicedNote, VoicedNote } from './theory';
 import { GroovePatternId } from '../audio/rhodesEngine';
+import { computeScale } from './scales';
 
 export interface ComposerChordStep {
   bar: number;
@@ -9,6 +10,16 @@ export interface ComposerChordStep {
   functionNote: string;
   formula: string;
   notes: VoicedNote[];
+}
+
+export interface ComposerCharacteristicScale {
+  id: string;
+  label: string;
+  rootId: string;
+  scaleId: string;
+  contextTip: string;
+  customNotes?: VoicedNote[];
+  customFormula?: string;
 }
 
 export interface ComposerProfile {
@@ -23,6 +34,7 @@ export interface ComposerProfile {
   harmonicDna: string[];
   applicableTrick: string;
   progressionSummary: string;
+  characteristicScales: ComposerCharacteristicScale[];
   chords: ComposerChordStep[];
 }
 
@@ -53,6 +65,39 @@ function buildStep(
   };
 }
 
+function buildGSharpDiminishedWHNotes(): VoicedNote[] {
+  // Sol# Disminuida Tono-Semitono (G# - A# - B - C# - D - E - F - G - G#)
+  const specs: RawNoteSpec[] = [
+    { midi: 56, degree: '1', displayName: 'G#' },
+    { midi: 58, degree: '2', displayName: 'A#' },
+    { midi: 59, degree: 'b3', displayName: 'B' },
+    { midi: 61, degree: '4', displayName: 'C#' },
+    { midi: 62, degree: 'b5', displayName: 'D' },
+    { midi: 64, degree: 'b6', displayName: 'E' },
+    { midi: 65, degree: '6', displayName: 'F' },
+    { midi: 67, degree: '7', displayName: 'G' },
+    { midi: 68, degree: '8', displayName: 'G#' },
+  ];
+  return specs.map((s) => buildVoicedNote(s.midi, s.degree, false, s.displayName));
+}
+
+export function resolveCharacteristicScale(scale: ComposerCharacteristicScale): {
+  notes: VoicedNote[];
+  formula: string;
+} {
+  if (scale.customNotes) {
+    return {
+      notes: scale.customNotes,
+      formula: scale.customFormula ?? scale.customNotes.map((n) => n.degree).join(' - '),
+    };
+  }
+  const computed = computeScale(scale.rootId, scale.scaleId);
+  return {
+    notes: computed.notes,
+    formula: computed.definition.degrees.slice(0, -1).join(' - '),
+  };
+}
+
 export const COMPOSER_PROFILES: ComposerProfile[] = [
   {
     id: 'chick-corea',
@@ -71,6 +116,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Sobre un acorde de Cm7 o Cm9, improvisa o construye acordes usando la pentatónica menor de Re (Re – Fa – Sol – La – Do): obtendrás automáticamente la 9ª (Re), 11ª (Fa) y 13ª (La) con sonoridad Chick Corea al instante.',
     progressionSummary: 'Cm9 – F13 – Dbmaj7#11 – G7alt',
+    characteristicScales: [
+      {
+        id: 'chick-frigio-dom-g',
+        label: 'Frigio Dominante (Sol)',
+        rootId: 'G',
+        scaleId: 'frigio-dominante',
+        contextTip: 'Sabor español y tensión directa sobre el dominante G7alt hacia Do menor.',
+      },
+      {
+        id: 'chick-penta-menor-d',
+        label: 'Pentatónica Menor (Re)',
+        rootId: 'D',
+        scaleId: 'pentatonica-menor',
+        contextTip: 'Superpuesta sobre Cm7/Cm9 revela al instante 9ª (Re), 11ª (Fa) y 13ª (La).',
+      },
+    ],
     chords: [
       buildStep(1, 'Cm9', 'im9', 'C', 'Voicing cuartal abierto', '1 - b3 - 5 - b7 - 9', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -119,6 +180,15 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Para evocar aventura o fantasía de inmediato, alterna tu tónica mayor (Cmaj7) con la tríada mayor un tono arriba (D) y luego salta por tercera menor a Eb Mayor: ese contraste entre Lidio y mediante cromática es puro ADN de banda sonora.',
     progressionSummary: 'Cmaj7 – D – Cmaj7 – Eb – Ab – G',
+    characteristicScales: [
+      {
+        id: 'williams-lidio-c',
+        label: 'Modo Lidio (Do)',
+        rootId: 'C',
+        scaleId: 'lidio',
+        contextTip: 'La #4 (Fa#) ilumina el acorde de Re Mayor sobre Do con su clásica magia de cine.',
+      },
+    ],
     chords: [
       buildStep(1, 'Cmaj7', 'IMaj7', 'C', 'Tónica luminosa', '1 - 3 - 5 - 7', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -181,6 +251,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Cuando llegues al IV grado mayor (Fmaj7) en una balada o bolero, conviértelo de inmediato en menor (Fm7) antes de pasar al V7 (G7): ese descenso cromático de La a Lab entrega el suspiro romántico clásico de Manzanero.',
     progressionSummary: 'Cmaj7 – E7 – Am7 – Gm7 – C7 – Fmaj7 – Fm7 – G7',
+    characteristicScales: [
+      {
+        id: 'manzanero-mayor-c',
+        label: 'Escala Mayor (Do)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Base melódica luminosa para las frases cantables del bolero en tonalidad mayor.',
+      },
+      {
+        id: 'manzanero-armonica-a',
+        label: 'Menor Armónica (La)',
+        rootId: 'A',
+        scaleId: 'menor-armonica',
+        contextTip: 'Aporta la sensible Sol# ideal sobre el dominante secundario E7 hacia Am7.',
+      },
+    ],
     chords: [
       buildStep(1, 'Cmaj7', 'IMaj7', 'C', 'Tónica cálida', '1 - 3 - 5 - 7', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -249,6 +335,15 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Enlaza Dm9 → G13 → Cmaj9 moviendo lo mínimo posible tu mano derecha: toca (Fa – La – Do – Mi) en Dm9 y para pasar a G13 baja únicamente Do a Si (Fa – La – Si – Mi). Conseguirás la elegancia fluida de Bill Evans.',
     progressionSummary: 'Dm9 – G13 – Cmaj9 – A7b9',
+    characteristicScales: [
+      {
+        id: 'evans-dorico-d',
+        label: 'Modo Dórico (Re)',
+        rootId: 'D',
+        scaleId: 'dorico',
+        contextTip: 'Define el color modal lírico sobre Dm9 y conecta suavemente con G13 y Cmaj9.',
+      },
+    ],
     chords: [
       buildStep(1, 'Dm9', 'iim9', 'D', 'Subdominante con 9ª', '1 - b3 - 5 - b7 - 9', [
         { midi: 50, degree: '1', displayName: 'D' },
@@ -297,6 +392,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Toca esta secuencia alternando acordes en estado fundamental y primera inversión para crear una línea de bajo descendente suave (La – Fa – Sol – Mi – Fa – Re – Mi – La): descubrirás el secreto contrapuntístico de Bach.',
     progressionSummary: 'Am – Dm – G7 – Cmaj7 – Fmaj7 – Bm7b5 – E7 – Am',
+    characteristicScales: [
+      {
+        id: 'bach-armonica-a',
+        label: 'Menor Armónica (La)',
+        rootId: 'A',
+        scaleId: 'menor-armonica',
+        contextTip: 'Aporta la sensible Sol# esencial para la cadencia barroca E7 → Am.',
+      },
+      {
+        id: 'bach-melodica-a',
+        label: 'Menor Melódica (La)',
+        rootId: 'A',
+        scaleId: 'menor-melodica',
+        contextTip: 'Eleva Fa# y Sol# en líneas ascendentes para evitar saltos ásperos en el contrapunto.',
+      },
+    ],
     chords: [
       buildStep(1, 'Am', 'i', 'A', 'Tónica menor barroca', '1 - b3 - 5', [
         { midi: 57, degree: '1', displayName: 'A' },
@@ -365,6 +476,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Sobre G#dim7 o E7 en La menor, arpegia el acorde G#dim7 (Sol# – Si – Re – Fa) y repite el mismo patrón subiendo de 3 en 3 semitonos: como es un acorde simétrico, todas las inversiones resuelven con furia neoclásica hacia Am.',
     progressionSummary: 'Am – G#dim7 – Am – F – Dm – Bm7b5 – E7 – Am',
+    characteristicScales: [
+      {
+        id: 'malmsteen-armonica-a',
+        label: 'Menor Armónica (La)',
+        rootId: 'A',
+        scaleId: 'menor-armonica',
+        contextTip: 'Escala firma del metal neoclásico: máxima tensión entre Fa y Sol#.',
+      },
+      {
+        id: 'malmsteen-frigio-dom-e',
+        label: 'Frigio Dominante (Mi)',
+        rootId: 'E',
+        scaleId: 'frigio-dominante',
+        contextTip: 'Quinto modo de La menor armónica, explosivo sobre el acorde dominante E7.',
+      },
+    ],
     chords: [
       buildStep(1, 'Am', 'i', 'A', 'Centro menor neoclásico', '1 - b3 - 5', [
         { midi: 57, degree: '1', displayName: 'A' },
@@ -433,6 +560,15 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Después de construir toda una estrofa oscura en Re menor (Dm – Bb – Gm – A7), sorprende al oyente resolviendo el último compás en D Mayor (con Fa#): esa Tercera de Picardia ilumina la armonía como un clímax sinfónico.',
     progressionSummary: 'Dm – Bb – F – C – Gm – Bb – A7 – D',
+    characteristicScales: [
+      {
+        id: 'nightwish-eolico-d',
+        label: 'Modo Eólico (Re)',
+        rootId: 'D',
+        scaleId: 'eolico',
+        contextTip: 'Sostiene toda la épica coral de Dm – Bb – F – C con su b6 (Sib) dramática.',
+      },
+    ],
     chords: [
       buildStep(1, 'Dm', 'i', 'D', 'Inicio épico en Re Eólico', '1 - b3 - 5', [
         { midi: 50, degree: '1', displayName: 'D' },
@@ -501,6 +637,15 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Mantén inmóvil la tríada de Am (La – Do – Mi) mientras desciendes una sola voz por semitonos (La → Sol# → Sol → Fa#) hasta aterrizar en Fmaj7 (nota Fa): esa línea interior crea al instante el dramatismo del nuevo tango.',
     progressionSummary: 'Am – Am(maj7) – Am7 – Am6 – Fmaj7 – Bm7b5 – E7b9 – Am',
+    characteristicScales: [
+      {
+        id: 'piazzolla-armonica-a',
+        label: 'Menor Armónica (La)',
+        rootId: 'A',
+        scaleId: 'menor-armonica',
+        contextTip: 'Une la melancolía del bandoneón con el Sol# y la b9 (Fa) del acorde E7b9.',
+      },
+    ],
     chords: [
       buildStep(1, 'Am', 'i', 'A', 'Voz interior en La (8va)', '1 - b3 - 5', [
         { midi: 57, degree: '1', displayName: 'A' },
@@ -569,6 +714,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Toma un círculo pop tradicional (C – Am – Dm – G), vístelo con 9ª y 13ª (Cmaj9 – Am9 – Dm9 – G13) y añade el giro Fmaj7 → Fm9 → Em7 → A7b9: transformarás una progresión sencilla en soul sofisticado.',
     progressionSummary: 'Cmaj9 – Am9 – Dm9 – G13 – Fmaj7 – Fm9 – Em7 – A7b9',
+    characteristicScales: [
+      {
+        id: 'stevie-blues-c',
+        label: 'Escala de Blues (Do)',
+        rootId: 'C',
+        scaleId: 'blues',
+        contextTip: 'Inyecta sabor soul y expresividad vocal sobre acordes mayores y dominantes.',
+      },
+      {
+        id: 'stevie-penta-mayor-c',
+        label: 'Pentatónica Mayor (Do)',
+        rootId: 'C',
+        scaleId: 'pentatonica-mayor',
+        contextTip: 'Melodías abiertas y alegres que flotan sobre Cmaj9, Am9 y Dm9.',
+      },
+    ],
     chords: [
       buildStep(1, 'Cmaj9', 'IMaj9', 'C', 'Tónica cálida con 9ª', '1 - 3 - 5 - 7 - 9', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -643,6 +804,15 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Arma una posición cómoda de Cmaj9 y desliza exactamente el mismo molde un tono entero hacia arriba (Cmaj9 → Dmaj9 → Emaj9 → F#maj9), aterrizando luego en un dominante aumentado G7#5 antes de volver a Cmaj9.',
     progressionSummary: 'Cmaj9 – Dmaj9 – Emaj9 – F#maj9 – G7#5 – Cmaj9',
+    characteristicScales: [
+      {
+        id: 'debussy-tonos-enteros-c',
+        label: 'Escala de Tonos Enteros (Do)',
+        rootId: 'C',
+        scaleId: 'tonos-enteros',
+        contextTip: 'Escala simétrica de 6 tonos enteros que crea atmósferas acuáticas y de ensueño.',
+      },
+    ],
     chords: [
       buildStep(1, 'Cmaj9', 'IMaj9', 'C', 'Molde inicial en Do', '1 - 3 - 5 - 7 - 9', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -705,6 +875,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Mantén una nota grave fija en el bajo (por ejemplo, un pedal constante en La) mientras cambias tríadas y acordes add9 con la mano derecha (Am → Em → G → D → F): esa inmovilidad del bajo crea tensión cinematográfica al instante.',
     progressionSummary: 'Am(add9) – Em7 – G(add9) – D(add9) – Fmaj7 – C – G – Am(add9)',
+    characteristicScales: [
+      {
+        id: 'zimmer-eolico-a',
+        label: 'Modo Eólico (La)',
+        rootId: 'A',
+        scaleId: 'eolico',
+        contextTip: 'Color solemne y expansivo sobre Am(add9), Em7, Fmaj7 y G.',
+      },
+      {
+        id: 'zimmer-dorico-a',
+        label: 'Modo Dórico (La)',
+        rootId: 'A',
+        scaleId: 'dorico',
+        contextTip: 'Su 6ª mayor (Fa#) explica el giro heroico y luminoso al acorde D(add9).',
+      },
+    ],
     chords: [
       buildStep(1, 'Am(add9)', 'im(add9)', 'A', 'Apertura hipnótica abierta', '1 - b3 - 5 - 9', [
         { midi: 57, degree: '1', displayName: 'A' },
@@ -781,6 +967,22 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
     applicableTrick:
       'Apila una tríada mayor un tono arriba del bajo (por ejemplo, Re – Fa# – La en la mano derecha sobre Do – Sol – Si en la izquierda) para crear un sonido Lidio (Cmaj9#11) instantáneo, y cierra con el reflejo negativo Fm6 → Cmaj9.',
     progressionSummary: 'Cmaj9#11 – Bbmaj7#11 – Abmaj9 – Fm6 – Cmaj9',
+    characteristicScales: [
+      {
+        id: 'collier-lidio-c',
+        label: 'Modo Lidio (Do)',
+        rootId: 'C',
+        scaleId: 'lidio',
+        contextTip: 'Alimenta el brillo de los poliacordes y las tensiones #11 en Cmaj9#11.',
+      },
+      {
+        id: 'collier-melodica-f',
+        label: 'Menor Melódica (Fa)',
+        rootId: 'F',
+        scaleId: 'menor-melodica',
+        contextTip: 'Escala exacta sobre Fm6 (cadencia de armonía negativa) antes de volver a Cmaj9.',
+      },
+    ],
     chords: [
       buildStep(1, 'Cmaj9#11', 'IMaj9#11', 'C', 'Poliacorde Lidio (D sobre C)', '1 - 3 - 5 - 7 - 9 - #11', [
         { midi: 48, degree: '1', displayName: 'C' },
@@ -811,6 +1013,382 @@ export const COMPOSER_PROFILES: ComposerProfile[] = [
         { midi: 68, degree: 'b3', displayName: 'Ab' },
       ]),
       buildStep(5, 'Cmaj9', 'IMaj9', 'C', 'Resolución plagal menor cálida', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  {
+    id: 'israel-houghton',
+    name: 'Israel Houghton',
+    shortName: 'I. Houghton',
+    styleLabel: 'Gospel / Worship Moderno',
+    keyLabel: 'Do Mayor · Gospel Contemporáneo',
+    defaultBpm: 88,
+    groovePattern: 'gospel',
+    grooveLabel: 'Groove Gospel R&B',
+    harmonicDna: [
+      'Acordes de paso gospel (disminuidos cromáticos como F#dim7 y dominantes alterados 7#9) que impulsan cada cambio con energía.',
+      'Voicings suspendidos de 11ª (F/G) que suavizan el dominante con amplitud vocal y sabor R&B.',
+      'Sustituciones tritonales y cadenas ii–V transitorias (Gm7 – C9 hacia Fmaj9) típicas del gospel moderno.',
+    ],
+    applicableTrick:
+      'Usa un acorde disminuido de paso medio tono abajo antes del vi grado (por ejemplo, G#dim7 → Am7, o F#dim7 hacia F/G): ese empuje cromático entrega el sello instantáneo del gospel moderno.',
+    progressionSummary: 'Cmaj9 – E7#9 – Am9 – Gm7 – C9 – Fmaj9 – F#dim7 – F/G – Cmaj9',
+    characteristicScales: [
+      {
+        id: 'houghton-blues-c',
+        label: 'Escala de Blues (Do)',
+        rootId: 'C',
+        scaleId: 'blues',
+        contextTip: 'Brinda los giros vocales y riffs gospel llenos de alma sobre toda la vuelta en Do.',
+      },
+      {
+        id: 'houghton-dim-wh-gs',
+        label: 'Disminuida Tono-Semitono (Sol#)',
+        rootId: 'Ab',
+        scaleId: 'disminuida-ts',
+        customNotes: buildGSharpDiminishedWHNotes(),
+        customFormula: '1 - 2 - b3 - 4 - b5 - b6 - 6 - 7',
+        contextTip: 'Escala simétrica exacta para improvisar o enlazar sobre G#dim7 → Am9 y acordes de paso.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Cmaj9', 'IMaj9', 'C', 'Tónica cálida R&B', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'E7#9', 'V7#9/vi', 'E', 'Dominante gospel alterado', '1 - 3 - b7 - #9', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 56, degree: '3', displayName: 'G#' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 67, degree: '#9', displayName: 'G' },
+      ]),
+      buildStep(3, 'Am9', 'vim9', 'A', 'Relativo menor profundo', '1 - b3 - 5 - b7 - 9', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(4, 'Gm7', 'iim7/IV', 'G', 'Puente ii hacia IV', '1 - b3 - 5 - b7', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+        { midi: 70, degree: 'b3', displayName: 'Bb' },
+      ]),
+      buildStep(5, 'C9', 'V9/IV', 'C', 'Dominante con 9ª al IV', '1 - 3 - b7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 58, degree: 'b7', displayName: 'Bb' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(6, 'Fmaj9', 'IVMaj9', 'F', 'Subdominante expansivo', '1 - 3 - 5 - 7 - 9', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 67, degree: '9', displayName: 'G' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(7, 'F#dim7', '#IV°7', 'F', 'Acorde disminuido de paso', '1 - b3 - b5 - bb7', [
+        { midi: 54, degree: '1', displayName: 'F#' },
+        { midi: 57, degree: 'b3', displayName: 'A' },
+        { midi: 60, degree: 'b5', displayName: 'C' },
+        { midi: 63, degree: 'bb7', displayName: 'Eb' },
+      ]),
+      buildStep(8, 'F/G', 'V11 (F/G)', 'G', 'Dominante suspendido gospel', '1 - b7 - 9 - 11', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '11', displayName: 'C' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+        { midi: 69, degree: '9', displayName: 'A' },
+      ]),
+      buildStep(9, 'Cmaj9', 'IMaj9', 'C', 'Resolución cálida', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  {
+    id: 'marcos-witt',
+    name: 'Marcos Witt',
+    shortName: 'Marcos Witt',
+    styleLabel: 'Adoración Latina / Balada Worship',
+    keyLabel: 'Do Mayor · Bajo Caminante',
+    defaultBpm: 72,
+    groovePattern: 'worship',
+    grooveLabel: 'Balada Worship',
+    harmonicDna: [
+      'Bajos caminantes por grado conjunto usando inversiones (slash chords como G/B, Em7/G y C/E) para crear una línea melódica fluida en el grave.',
+      'Acordes abiertos add9 y sus4 que envuelven la voz congregacional con calidez e intimidad.',
+      'Resoluciones emotivas apoyadas en el dominante suspendido F/G antes de regresar suavemente a Cadd9.',
+    ],
+    applicableTrick:
+      'Conecta tus acordes usando la 3ª en el bajo (por ejemplo, C → G/B → Am7 → F/A): el bajo desciende nota por nota (Do – Si – La – Sol – Fa – Mi – Re) logrando un acompañamiento conmovedor y natural.',
+    progressionSummary: 'Cadd9 – G/B – Am7 – Em7/G – Fmaj7 – C/E – Dm7 – F/G – Cadd9',
+    characteristicScales: [
+      {
+        id: 'witt-mayor-c',
+        label: 'Escala Mayor (Do)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Sostiene las melodías claras y el descenso diatónico completo del bajo.',
+      },
+      {
+        id: 'witt-penta-mayor-c',
+        label: 'Pentatónica Mayor (Do)',
+        rootId: 'C',
+        scaleId: 'pentatonica-mayor',
+        contextTip: 'Ideal para rellenos pianísticos suaves y adornos en baladas de adoración.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Cadd9', 'Iadd9', 'C', 'Tónica cálida con 9ª', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'G/B', 'V/3', 'B', 'Bajo en 3ª (Do → Si)', '3 (bajo) - 1 - 5', [
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+        { midi: 71, degree: '3', displayName: 'B' },
+      ]),
+      buildStep(3, 'Am7', 'vim7', 'A', 'Descenso suave a La', '1 - b3 - 5 - b7', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(4, 'Em7/G', 'iiim7/b3', 'G', 'Puente caminante en Sol', 'b3 (bajo) - 1 - 5 - b7', [
+        { midi: 55, degree: 'b3', displayName: 'G' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 64, degree: '1', displayName: 'E' },
+        { midi: 71, degree: '5', displayName: 'B' },
+      ]),
+      buildStep(5, 'Fmaj7', 'IVMaj7', 'F', 'Subdominante emotivo', '1 - 3 - 5 - 7', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(6, 'C/E', 'I/3', 'E', '1ª inversión (Fa → Mi)', '3 (bajo) - 1 - 5', [
+        { midi: 52, degree: '3', displayName: 'E' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+        { midi: 67, degree: '5', displayName: 'G' },
+      ]),
+      buildStep(7, 'Dm7', 'iim7', 'D', 'Preparación cadencial', '1 - b3 - 5 - b7', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(8, 'F/G', 'V11 (F/G)', 'G', 'Dominante suspendido cálido', '1 - b7 - 9 - 11', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '11', displayName: 'C' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+        { midi: 69, degree: '9', displayName: 'A' },
+      ]),
+      buildStep(9, 'Cadd9', 'Iadd9', 'C', 'Resolución luminosa', '1 - 3 - 5 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+    ],
+  },
+  {
+    id: 'dream-theater',
+    name: 'Dream Theater',
+    shortName: 'Dream Theater',
+    styleLabel: 'Metal Progresivo',
+    keyLabel: 'Mi menor · Frigio a Lidio',
+    defaultBpm: 108,
+    groovePattern: 'simple',
+    grooveLabel: 'Pulso Progresivo',
+    harmonicDna: [
+      'Intercambio modal extremo que cruza de la oscuridad del modo Frigio (bII = Fmaj7#11) a la luminosidad épica del modo Lidio (Gmaj7#11).',
+      'Mediantes cromáticas y acordes abiertos add9/sus2 que dan claridad polifónica a arreglos complejos de teclado y guitarra.',
+      'Contrastes cinematográficos entre cadencias tensas (F#m7b5 – B7b9) y resoluciones expansivas.',
+    ],
+    applicableTrick:
+      'Alterna el acorde menor principal con su bII mayor (Em → Fmaj7#11) para generar tensión progresiva inmediata y luego resuelve sobre un acorde mayor con #11 (Gmaj7#11) para abrir un horizonte épico.',
+    progressionSummary: 'Em(add9) – Fmaj7#11 – Cmaj7 – Am9 – F#m7b5 – B7b9 – Em9 – Gmaj7#11',
+    characteristicScales: [
+      {
+        id: 'dt-frigio-e',
+        label: 'Modo Frigio (Mi)',
+        rootId: 'E',
+        scaleId: 'frigio',
+        contextTip: 'Su b2 (Fa natural) alimenta el choque dramático entre Em(add9) y Fmaj7#11.',
+      },
+      {
+        id: 'dt-lidio-c',
+        label: 'Modo Lidio (Do)',
+        rootId: 'C',
+        scaleId: 'lidio',
+        contextTip: 'Aporta el brillo cinematográfico #4 (Fa#) en las secciones épicas y solos melódicos.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Em(add9)', 'im(add9)', 'E', 'Centro progresivo abierto', '1 - b3 - 5 - 9', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 66, degree: '9', displayName: 'F#' },
+        { midi: 67, degree: 'b3', displayName: 'G' },
+      ]),
+      buildStep(2, 'Fmaj7#11', 'bIIMaj7#11', 'F', 'Choque Frigio / Lidio', '1 - 3 - 5 - 7 - #11', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 69, degree: '3', displayName: 'A' },
+        { midi: 71, degree: '#11', displayName: 'B' },
+      ]),
+      buildStep(3, 'Cmaj7', 'bVIMaj7', 'C', 'Amplitud sinfónica', '1 - 3 - 5 - 7', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(4, 'Am9', 'ivm9', 'A', 'Subdominante atmosférico', '1 - b3 - 5 - b7 - 9', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 64, degree: '5', displayName: 'E' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+      ]),
+      buildStep(5, 'F#m7b5', 'iiø7', 'F', 'Semidisminuido oscuro', '1 - b3 - b5 - b7', [
+        { midi: 54, degree: '1', displayName: 'F#' },
+        { midi: 57, degree: 'b3', displayName: 'A' },
+        { midi: 60, degree: 'b5', displayName: 'C' },
+        { midi: 64, degree: 'b7', displayName: 'E' },
+      ]),
+      buildStep(6, 'B7b9', 'V7b9', 'B', 'Dominante menor armónica', '1 - 3 - b7 - b9', [
+        { midi: 59, degree: '1', displayName: 'B' },
+        { midi: 63, degree: '3', displayName: 'D#' },
+        { midi: 69, degree: 'b7', displayName: 'A' },
+        { midi: 72, degree: 'b9', displayName: 'C' },
+      ]),
+      buildStep(7, 'Em9', 'im9', 'E', 'Resolución menor moderna', '1 - b3 - 5 - b7 - 9', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 66, degree: '9', displayName: 'F#' },
+        { midi: 67, degree: 'b3', displayName: 'G' },
+      ]),
+      buildStep(8, 'Gmaj7#11', 'bIIIMaj7#11', 'G', 'Clímax Lidio luminoso', '1 - 3 - 5 - 7 - #11', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 66, degree: '7', displayName: 'F#' },
+        { midi: 71, degree: '3', displayName: 'B' },
+        { midi: 73, degree: '#11', displayName: 'C#' },
+      ]),
+    ],
+  },
+  {
+    id: 'tom-brooks',
+    name: 'Tom Brooks',
+    shortName: 'Tom Brooks',
+    styleLabel: 'Worship Orquestal / Clásico',
+    keyLabel: 'Do Mayor · Arreglo Sinfónico / Big Band',
+    defaultBpm: 78,
+    groovePattern: 'worship',
+    grooveLabel: 'Arreglo Orquestal',
+    harmonicDna: [
+      'Armonía congregacional vestida con color de orquesta sinfónica y Big Band (metales suaves y cuerdas abiertas).',
+      'Uso magistral de dominantes suspendidos (9sus4 / F/G) y acordes con extensiones ricas (Maj9 y m11).',
+      'Bajos ascendentes y descendentes cuidadosamente diseñados (C → D → E → F → G/F → E → A) y preparaciones para modulación ascendente.',
+    ],
+    applicableTrick:
+      'Coloca un acorde mayor un tono abajo sobre el bajo dominante (ej. F/G en Do Mayor, o Bb/C para modular a Fa Mayor): esa superposición triunfal entrega al instante la amplitud orquestal de Tom Brooks.',
+    progressionSummary: 'Cmaj9 – Dm11 – C/E – Fmaj9 – G/F – Em7 – Am11 – Dm9 – F/G – Cmaj9',
+    characteristicScales: [
+      {
+        id: 'brooks-mayor-c',
+        label: 'Escala Mayor (Do)',
+        rootId: 'C',
+        scaleId: 'mayor',
+        contextTip: 'Base clara y majestuosa sobre Cmaj9, Dm11, Fmaj9 y Am11.',
+      },
+      {
+        id: 'brooks-mixolidio-g',
+        label: 'Modo Mixolidio (Sol)',
+        rootId: 'G',
+        scaleId: 'mixolidio',
+        contextTip: 'Color exacto sobre el dominante suspendido F/G (G9sus4) antes del clímax.',
+      },
+    ],
+    chords: [
+      buildStep(1, 'Cmaj9', 'IMaj9', 'C', 'Tónica orquestal luminosa', '1 - 3 - 5 - 7 - 9', [
+        { midi: 48, degree: '1', displayName: 'C' },
+        { midi: 55, degree: '5', displayName: 'G' },
+        { midi: 59, degree: '7', displayName: 'B' },
+        { midi: 62, degree: '9', displayName: 'D' },
+        { midi: 64, degree: '3', displayName: 'E' },
+      ]),
+      buildStep(2, 'Dm11', 'iim11', 'D', 'Subdominante amplio Big Band', '1 - b3 - b7 - 9 - 11', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 64, degree: '9', displayName: 'E' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+        { midi: 67, degree: '11', displayName: 'G' },
+      ]),
+      buildStep(3, 'C/E', 'I/3', 'E', 'Paso ascendente del bajo', '3 (bajo) - 1 - 5', [
+        { midi: 52, degree: '3', displayName: 'E' },
+        { midi: 60, degree: '1', displayName: 'C' },
+        { midi: 64, degree: '3', displayName: 'E' },
+        { midi: 67, degree: '5', displayName: 'G' },
+      ]),
+      buildStep(4, 'Fmaj9', 'IVMaj9', 'F', 'Clímax cálido en IV', '1 - 3 - 5 - 7 - 9', [
+        { midi: 53, degree: '1', displayName: 'F' },
+        { midi: 60, degree: '5', displayName: 'C' },
+        { midi: 64, degree: '7', displayName: 'E' },
+        { midi: 67, degree: '9', displayName: 'G' },
+        { midi: 69, degree: '3', displayName: 'A' },
+      ]),
+      buildStep(5, 'G/F', 'V/b7', 'F', 'Tensión orquestal con b7 en el bajo', 'b7 (bajo) - 1 - 3 - 5', [
+        { midi: 53, degree: 'b7', displayName: 'F' },
+        { midi: 59, degree: '3', displayName: 'B' },
+        { midi: 62, degree: '5', displayName: 'D' },
+        { midi: 67, degree: '1', displayName: 'G' },
+      ]),
+      buildStep(6, 'Em7', 'iiim7', 'E', 'Resolución suave (Fa → Mi)', '1 - b3 - 5 - b7', [
+        { midi: 52, degree: '1', displayName: 'E' },
+        { midi: 59, degree: '5', displayName: 'B' },
+        { midi: 62, degree: 'b7', displayName: 'D' },
+        { midi: 67, degree: 'b3', displayName: 'G' },
+      ]),
+      buildStep(7, 'Am11', 'vim11', 'A', 'Relativo menor sinfónico', '1 - b3 - b7 - 9 - 11', [
+        { midi: 57, degree: '1', displayName: 'A' },
+        { midi: 67, degree: 'b7', displayName: 'G' },
+        { midi: 71, degree: '9', displayName: 'B' },
+        { midi: 72, degree: 'b3', displayName: 'C' },
+        { midi: 74, degree: '11', displayName: 'D' },
+      ]),
+      buildStep(8, 'Dm9', 'iim9', 'D', 'Preparación cadencial rica', '1 - b3 - 5 - b7 - 9', [
+        { midi: 50, degree: '1', displayName: 'D' },
+        { midi: 57, degree: '5', displayName: 'A' },
+        { midi: 60, degree: 'b7', displayName: 'C' },
+        { midi: 64, degree: '9', displayName: 'E' },
+        { midi: 65, degree: 'b3', displayName: 'F' },
+      ]),
+      buildStep(9, 'F/G', 'V9sus4 (F/G)', 'G', 'Dominante suspendido triunfal', '1 - b7 - 9 - 11', [
+        { midi: 55, degree: '1', displayName: 'G' },
+        { midi: 60, degree: '11', displayName: 'C' },
+        { midi: 65, degree: 'b7', displayName: 'F' },
+        { midi: 69, degree: '9', displayName: 'A' },
+      ]),
+      buildStep(10, 'Cmaj9', 'IMaj9', 'C', 'Final amplio y resonante', '1 - 3 - 5 - 7 - 9', [
         { midi: 48, degree: '1', displayName: 'C' },
         { midi: 55, degree: '5', displayName: 'G' },
         { midi: 59, degree: '7', displayName: 'B' },
