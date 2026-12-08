@@ -2,164 +2,206 @@ import {
   AUDIO_FADE_IN_SEC,
   AUDIO_FADE_OUT_SEC,
   AUDIO_POST_FADE_STOP_MARGIN_SEC,
-  getPianoAmbienceSend,
-  getRhodesBus,
+  MAX_NOTE_GAIN,
+  MAX_POLYPHONY,
+  getPianoBus,
   getSafeStartTime,
-  smoothRampParam,
 } from './audioBuses';
-import { noteNameToMidi } from './acousticPianoVoice';
+import { noteNameToFrequency } from './acousticPianoVoice';
 
 /**
- * Ultra-lightweight native Web Audio API polyphonic Rhodes Electric Piano voice generator.
+ * Clean, mobile-first native Web Audio API polyphonic voice synthesizer
+ * engineered for distortion-free playback on iOS (WebKit/Safari) and Android Chrome.
  *
- * Mobile / Android audio-thread stability:
- * - ZERO global effects (no filters, convolvers, compressors, or LFOs) created per note;
- *   all voices feed the single shared rhodesBus + pianoAmbienceSend from audioBuses.ts.
- * - Only 2 lightweight sine oscillators + 2 gain nodes per note (minimum audio-thread CPU).
- * - Conservative per-oscillator base gain so 5-6 note jazz voicings never clip digitally.
- * - Guaranteed 10 ms linear fade-in from 0 and 15 ms linear fade-out to true 0 before stop.
+ * Strict rules enforced:
+ * - At most 2 simple oscillators per note (sine + soft triangle) feeding the single shared
+ *   moderate low-pass filter on pianoBus (ZERO WaveShaperNode, ZERO FM, ZERO per-note effects).
+ * - Strict 6-voice simultaneous polyphony cap, cleanly recycling the oldest voice.
+ * - Individual note gain strictly capped at <= 0.12 (so a 5-note chord never exceeds 0.60).
+ * - Pure linearRampToValueAtTime envelopes: 0.01s fade-in and 0.02s fade-out.
  */
 
-interface ActiveRhodesVoice {
-  stopAt: (time: number) => void;
+export type SynthTimbreMode = 'rhodes' | 'acoustic';
+
+interface ActiveVoice {
+  hardStopTime: number;
+  stopAt: (cutTime: number) => void;
 }
 
-export class RhodesVoiceSynth {
-  private ctx: BaseAudioContext | null = null;
-  private rhodesBus: GainNode | null = null;
-  private ambienceSend: GainNode | null = null;
-  private activeVoices: Set<ActiveRhodesVoice> = new Set();
-  private readonly maxPolyphony = 16;
+export class MobilePolySynth {
+  private ctx: AudioContext | null = null;
+  private pianoBus: GainNode | null = null;
+  private activeVoices: ActiveVoice[] = [];
 
-  public ensureInitialized(rawContext: BaseAudioContext): void {
-    if (this.ctx === rawContext && this.rhodesBus && this.ambienceSend) {
+  public ensureInitialized(ctx: AudioContext): void {
+    if (this.ctx === ctx && this.pianoBus) {
       return;
     }
-
-    this.ctx = rawContext;
-    this.rhodesBus = getRhodesBus();
-    this.ambienceSend = getPianoAmbienceSend();
+    this.ctx = ctx;
+    this.pianoBus = getPianoBus();
   }
 
   public releaseAll(): void {
-    if (!this.ctx) return;
+    if (!this.ctx) {
+      this.activeVoices = [];
+      return;
+    }
     const now = this.ctx.currentTime;
-    this.activeVoices.forEach((voice) => {
+    const voicesToStop = this.activeVoices;
+    this.activeVoices = [];
+    for (const voice of voicesToStop) {
       voice.stopAt(now);
-    });
-    this.activeVoices.clear();
+    }
+  }
+
+  private pruneFinishedVoices(currentTime: number): void {
+    if (this.activeVoices.length === 0) return;
+    this.activeVoices = this.activeVoices.filter((v) => v.hardStopTime > currentTime);
   }
 
   public triggerNote(
     toneName: string,
     durationSec: number,
-    startTime?: number,
-    velocity = 0.78
+    startTime: number,
+    velocity = 0.78,
+    timbre: SynthTimbreMode = 'rhodes'
   ): void {
-    if (!this.ctx || !this.rhodesBus || !this.ambienceSend) {
+    if (!this.ctx || !this.pianoBus) {
       return;
     }
 
     const ctx = this.ctx;
     const t0 = getSafeStartTime(ctx, startTime);
-    const vel = Math.max(0.15, Math.min(1, velocity));
-    const midi = noteNameToMidi(toneName);
-    const freq = 440 * Math.pow(2, (midi - 69) / 12);
-    const registerNorm = Math.max(0, Math.min(1, (midi - 48) / 36));
+    const freq = noteNameToFrequency(toneName);
+    if (!Number.isFinite(freq) || freq <= 0) return;
 
-    // Smooth polyphony cap for Android audio-thread headroom (15 ms fade-out on oldest voice)
-    if (this.activeVoices.size >= this.maxPolyphony) {
-      const oldest = this.activeVoices.values().next().value;
+    this.pruneFinishedVoices(ctx.currentTime);
+
+    // Strict 6-voice polyphony cap: recycle the oldest voice with a clean 0.02s fade-out
+    while (this.activeVoices.length >= MAX_POLYPHONY) {
+      const oldest = this.activeVoices.shift();
       if (oldest) {
         oldest.stopAt(t0);
-        this.activeVoices.delete(oldest);
       }
     }
 
-    const holdSec = Math.max(0.06, Math.min(4.2, durationSec));
-    const attackEnd = t0 + AUDIO_FADE_IN_SEC; // 10 ms smooth fade-in
-    const releaseStart = Math.max(attackEnd + 0.02, t0 + holdSec);
-    const naturalReleaseSec = 0.48 - registerNorm * 0.12;
-    const tailEnd = releaseStart + naturalReleaseSec;
-    const finalZeroTime = tailEnd + AUDIO_FADE_OUT_SEC; // 15 ms final ramp to true 0
-    const hardStopTime = finalZeroTime + AUDIO_POST_FADE_STOP_MARGIN_SEC;
+    const clampedVel = Math.max(0.25, Math.min(1, velocity));
+    // Strict ceiling: individual note gain NEVER exceeds 0.12 (5 notes <= 0.60)
+    const peakGain = Math.min(MAX_NOTE_GAIN, MAX_NOTE_GAIN * (0.48 + 0.52 * clampedVel));
 
-    // Conservative base gain per oscillator so dense chords never clip digitally
+    const holdSec = Math.max(0.06, Math.min(3.0, Number.isFinite(durationSec) ? durationSec : 0.6));
+    const tAttackEnd = t0 + AUDIO_FADE_IN_SEC; // exact 0.01s linear fade-in
+    const tDecayEnd = Math.max(tAttackEnd + 0.02, t0 + holdSec);
+    const tReleaseEnd = tDecayEnd + AUDIO_FADE_OUT_SEC; // exact 0.02s linear fade-out
+    const hardStopTime = tReleaseEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC;
+    const endHoldGain = peakGain * 0.28;
+
     const voiceGain = ctx.createGain();
-    const peakAmp = (0.11 + vel * 0.085) * (1 - registerNorm * 0.12);
-    const decayTimeConstant = 1.55 - registerNorm * 0.5;
-    const endOfHoldAmp = Math.max(
-      0.003,
-      peakAmp * Math.exp(-Math.max(0.02, releaseStart - attackEnd) / decayTimeConstant)
-    );
-
     voiceGain.gain.setValueAtTime(0, t0);
-    voiceGain.gain.linearRampToValueAtTime(peakAmp, attackEnd);
-    voiceGain.gain.exponentialRampToValueAtTime(endOfHoldAmp, releaseStart);
-    voiceGain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
-    voiceGain.gain.linearRampToValueAtTime(0, finalZeroTime);
+    voiceGain.gain.linearRampToValueAtTime(peakGain, tAttackEnd);
+    voiceGain.gain.linearRampToValueAtTime(endHoldGain, tDecayEnd);
+    voiceGain.gain.linearRampToValueAtTime(0, tReleaseEnd);
+    voiceGain.connect(this.pianoBus);
 
-    voiceGain.connect(this.rhodesBus);
-    voiceGain.connect(this.ambienceSend);
+    // Two simple, clean oscillators whose mix weights sum to 1.0 (guaranteeing output <= peakGain)
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
 
-    // Lightweight FM Rhodes tine pair: carrier sine + 2x modulator sine
-    const carrier = ctx.createOscillator();
-    carrier.type = 'sine';
-    carrier.frequency.setValueAtTime(freq, t0);
+    if (timbre === 'acoustic') {
+      // Clear acoustic piano blend: warm triangle fundamental + gentle octave sine
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, t0);
+      g1.gain.setValueAtTime(0.65, t0);
 
-    const modulator = ctx.createOscillator();
-    modulator.type = 'sine';
-    modulator.frequency.setValueAtTime(freq * 2, t0);
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2, t0);
+      g2.gain.setValueAtTime(0.35, t0);
+    } else {
+      // Warm Rhodes electric piano blend: smooth sine fundamental + soft triangle body
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, t0);
+      g1.gain.setValueAtTime(0.76, t0);
 
-    const modGain = ctx.createGain();
-    const modPeakHz = freq * (0.85 + vel * 0.65) * (1 - registerNorm * 0.28);
-    const modSustainHz = Math.max(1.2, modPeakHz * 0.05);
-    const modDecayEnd = Math.max(attackEnd + 0.04, Math.min(releaseStart, attackEnd + 0.32));
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(freq, t0);
+      g2.gain.setValueAtTime(0.24, t0);
+    }
 
-    modGain.gain.setValueAtTime(0, t0);
-    modGain.gain.linearRampToValueAtTime(modPeakHz, attackEnd);
-    modGain.gain.exponentialRampToValueAtTime(modSustainHz, modDecayEnd);
-    modGain.gain.linearRampToValueAtTime(0, finalZeroTime);
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(voiceGain);
+    g2.connect(voiceGain);
 
-    modulator.connect(modGain);
-    modGain.connect(carrier.frequency);
-    carrier.connect(voiceGain);
+    osc1.start(t0);
+    osc2.start(t0);
+    osc1.stop(hardStopTime);
+    osc2.stop(hardStopTime);
 
-    carrier.start(t0);
-    modulator.start(t0);
-
-    carrier.stop(hardStopTime);
-    modulator.stop(hardStopTime);
+    // Analytical piecewise-linear gain evaluator (prevents iOS WebKit AudioParam.value bugs)
+    const evaluateGainAt = (t: number): number => {
+      if (t <= t0) return 0;
+      if (t < tAttackEnd) {
+        return peakGain * ((t - t0) / (tAttackEnd - t0));
+      }
+      if (t < tDecayEnd) {
+        const progress = (t - tAttackEnd) / (tDecayEnd - tAttackEnd);
+        return peakGain + (endHoldGain - peakGain) * progress;
+      }
+      if (t < tReleaseEnd) {
+        const progress = (t - tDecayEnd) / (tReleaseEnd - tDecayEnd);
+        return endHoldGain * (1 - progress);
+      }
+      return 0;
+    };
 
     let stopped = false;
-    const handle: ActiveRhodesVoice = {
+    const voiceHandle: ActiveVoice = {
+      hardStopTime,
       stopAt: (cutTime: number) => {
         if (stopped) return;
         stopped = true;
-        const fadeEnd = smoothRampParam(voiceGain.gain, ctx, 0, AUDIO_FADE_OUT_SEC, cutTime);
-        const safeHardStop = fadeEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC;
+        const cutStart = Math.max(ctx.currentTime, cutTime);
+        const currentAmp = evaluateGainAt(cutStart);
+        const fadeEnd = cutStart + AUDIO_FADE_OUT_SEC; // exact 0.02s linear fade-out
+        const safeStop = fadeEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC;
+        voiceHandle.hardStopTime = safeStop;
+
         try {
-          carrier.stop(safeHardStop);
+          voiceGain.gain.cancelScheduledValues(cutStart);
+          voiceGain.gain.setValueAtTime(currentAmp, cutStart);
+          voiceGain.gain.linearRampToValueAtTime(0, fadeEnd);
+        } catch {
+          // Ignore if AudioContext is closing
+        }
+
+        try {
+          osc1.stop(safeStop);
         } catch {
           // Already stopped
         }
         try {
-          modulator.stop(safeHardStop);
+          osc2.stop(safeStop);
         } catch {
           // Already stopped
         }
       },
     };
 
-    this.activeVoices.add(handle);
+    this.activeVoices.push(voiceHandle);
 
-    carrier.onended = () => {
+    osc1.onended = () => {
       stopped = true;
-      this.activeVoices.delete(handle);
+      const idx = this.activeVoices.indexOf(voiceHandle);
+      if (idx !== -1) {
+        this.activeVoices.splice(idx, 1);
+      }
       try {
-        carrier.disconnect();
-        modulator.disconnect();
-        modGain.disconnect();
+        osc1.disconnect();
+        osc2.disconnect();
+        g1.disconnect();
+        g2.disconnect();
         voiceGain.disconnect();
       } catch {
         // Already disconnected

@@ -483,37 +483,35 @@ class PrecisionMetronomeEngine {
 
     let startFreq = 860;
     let endFreq = 620;
-    let peakGain = 0.26;
-    let decaySec = 0.036;
+    let peakGain = 0.16;
+    let decaySec = 0.032;
 
     if (level === 'strong') {
-      startFreq = 1560;
-      endFreq = 1180;
-      peakGain = 0.42;
-      decaySec = 0.048;
+      startFreq = 1520;
+      endFreq = 1140;
+      peakGain = 0.24;
+      decaySec = 0.04;
     } else if (level === 'subgroup') {
-      startFreq = 1180;
-      endFreq = 880;
-      peakGain = 0.32;
-      decaySec = 0.042;
+      startFreq = 1160;
+      endFreq = 860;
+      peakGain = 0.19;
+      decaySec = 0.036;
     } else if (level === 'subdivision') {
       startFreq = 680;
-      endFreq = 510;
-      peakGain = 0.16;
-      decaySec = 0.026;
+      endFreq = 520;
+      peakGain = 0.1;
+      decaySec = 0.024;
     }
 
-    const attackEnd = safeTime + 0.008;
-    const tailEnd = attackEnd + decaySec;
-    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
+    const attackEnd = safeTime + 0.01;
+    const zeroEnd = attackEnd + Math.max(AUDIO_FADE_OUT_SEC, decaySec);
 
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(startFreq, safeTime);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, tailEnd);
+    osc.frequency.linearRampToValueAtTime(endFreq, zeroEnd);
 
     gain.gain.setValueAtTime(0, safeTime);
     gain.gain.linearRampToValueAtTime(peakGain, attackEnd);
-    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
     gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     osc.connect(gain);
@@ -532,7 +530,7 @@ class PrecisionMetronomeEngine {
   }
 
   /**
-   * Public sample-accurate Kick trigger (~150 Hz -> ~45 Hz sine) routed exclusively to rhythmBus
+   * Public sample-accurate Kick trigger (~145 Hz -> ~48 Hz sine) routed exclusively to rhythmBus
    */
   public triggerKickAt(time: number): void {
     const res = this.ensureAudioResources();
@@ -543,17 +541,17 @@ class PrecisionMetronomeEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    const attackEnd = safeTime + 0.008;
-    const tailEnd = safeTime + 0.24;
-    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
+    const attackEnd = safeTime + 0.01;
+    const decayMid = safeTime + 0.12;
+    const zeroEnd = safeTime + 0.22 + AUDIO_FADE_OUT_SEC;
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(152, safeTime);
-    osc.frequency.exponentialRampToValueAtTime(45, safeTime + 0.095);
+    osc.frequency.setValueAtTime(145, safeTime);
+    osc.frequency.linearRampToValueAtTime(48, safeTime + 0.09);
 
     gain.gain.setValueAtTime(0, safeTime);
-    gain.gain.linearRampToValueAtTime(0.56, attackEnd);
-    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
+    gain.gain.linearRampToValueAtTime(0.32, attackEnd);
+    gain.gain.linearRampToValueAtTime(0.08, decayMid);
     gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     osc.connect(gain);
@@ -573,7 +571,7 @@ class PrecisionMetronomeEngine {
 
   /**
    * Public sample-accurate Snare trigger routed through the shared snareNoiseBus + rhythmBus
-   * (zero per-hit BiquadFilterNode allocations for Android audio-thread stability).
+   * (zero per-hit BiquadFilterNode allocations for iOS/Android stability).
    */
   public triggerSnareAt(time: number): void {
     const res = this.ensureAudioResources();
@@ -586,13 +584,12 @@ class PrecisionMetronomeEngine {
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
 
-    const noiseTailEnd = safeTime + 0.14;
-    const noiseZeroEnd = noiseTailEnd + AUDIO_FADE_OUT_SEC;
+    const noiseAttackEnd = safeTime + 0.01;
+    const noiseZeroEnd = safeTime + 0.11 + AUDIO_FADE_OUT_SEC;
 
     const noiseGain = ctx.createGain();
     noiseGain.gain.setValueAtTime(0, safeTime);
-    noiseGain.gain.linearRampToValueAtTime(0.3, safeTime + 0.008);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0008, noiseTailEnd);
+    noiseGain.gain.linearRampToValueAtTime(0.18, noiseAttackEnd);
     noiseGain.gain.linearRampToValueAtTime(0, noiseZeroEnd);
 
     noiseSource.connect(noiseGain);
@@ -613,16 +610,15 @@ class PrecisionMetronomeEngine {
     const bodyOsc = ctx.createOscillator();
     const bodyGain = ctx.createGain();
 
-    const bodyTailEnd = safeTime + 0.09;
-    const bodyZeroEnd = bodyTailEnd + AUDIO_FADE_OUT_SEC;
+    const bodyAttackEnd = safeTime + 0.01;
+    const bodyZeroEnd = safeTime + 0.075 + AUDIO_FADE_OUT_SEC;
 
     bodyOsc.type = 'triangle';
-    bodyOsc.frequency.setValueAtTime(185, safeTime);
-    bodyOsc.frequency.exponentialRampToValueAtTime(140, safeTime + 0.065);
+    bodyOsc.frequency.setValueAtTime(182, safeTime);
+    bodyOsc.frequency.linearRampToValueAtTime(138, safeTime + 0.06);
 
     bodyGain.gain.setValueAtTime(0, safeTime);
-    bodyGain.gain.linearRampToValueAtTime(0.24, safeTime + 0.008);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0008, bodyTailEnd);
+    bodyGain.gain.linearRampToValueAtTime(0.14, bodyAttackEnd);
     bodyGain.gain.linearRampToValueAtTime(0, bodyZeroEnd);
 
     bodyOsc.connect(bodyGain);
@@ -642,7 +638,7 @@ class PrecisionMetronomeEngine {
 
   /**
    * Public sample-accurate Closed Hi-Hat trigger routed through the shared hiHatNoiseBus
-   * (zero per-hit BiquadFilterNode allocations for Android audio-thread stability).
+   * (zero per-hit BiquadFilterNode allocations for iOS/Android stability).
    */
   public triggerClosedHiHatAt(time: number, accented: boolean): void {
     const res = this.ensureAudioResources();
@@ -655,15 +651,12 @@ class PrecisionMetronomeEngine {
     noiseSource.buffer = this.noiseBuffer;
 
     const gain = ctx.createGain();
-    const peak = accented ? 0.18 : 0.12;
-    const decaySec = accented ? 0.044 : 0.032;
-    const attackEnd = safeTime + 0.006;
-    const tailEnd = attackEnd + decaySec;
-    const zeroEnd = tailEnd + AUDIO_FADE_OUT_SEC;
+    const peak = accented ? 0.11 : 0.07;
+    const attackEnd = safeTime + 0.01;
+    const zeroEnd = attackEnd + (accented ? 0.036 : 0.024) + AUDIO_FADE_OUT_SEC;
 
     gain.gain.setValueAtTime(0, safeTime);
     gain.gain.linearRampToValueAtTime(peak, attackEnd);
-    gain.gain.exponentialRampToValueAtTime(0.0008, tailEnd);
     gain.gain.linearRampToValueAtTime(0, zeroEnd);
 
     noiseSource.connect(gain);
