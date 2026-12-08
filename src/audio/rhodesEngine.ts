@@ -126,7 +126,7 @@ class RhodesAudioEngine {
   private authorLoopWithDrums = true;
 
   private readonly schedulerLookaheadMs = 25;
-  private readonly scheduleAheadSec = 0.2;
+  private readonly scheduleAheadSec = 0.12;
 
   private async ensureInitialized(): Promise<AudioContext> {
     const ctx = await ensureSharedAudioRunning();
@@ -213,8 +213,7 @@ class RhodesAudioEngine {
   ): void {
     const durationSec = notationToSeconds(duration, this.activeLoopBpm);
     if (Array.isArray(notes)) {
-      // Cap chord strike to 5 notes so a single chord never triggers unnecessary voice recycling
-      const chordNotes = notes.slice(0, 5);
+      const chordNotes = notes.slice(0, 6);
       chordNotes.forEach((n, idx) => {
         this.synth.triggerNote(n, durationSec, time + idx * 0.004, velocity, this.timbre);
       });
@@ -246,7 +245,7 @@ class RhodesAudioEngine {
     if (toneNames.length === 0) return;
 
     const safeNow = getSafeStartTime(ctx);
-    const notes = toneNames.slice(0, 5);
+    const notes = toneNames.slice(0, 6);
     notes.forEach((note, idx) => {
       const velocity = idx === 0 ? 0.85 : 0.72;
       this.triggerInstrument(note, durationSec, safeNow + idx * 0.008, velocity);
@@ -360,7 +359,7 @@ class RhodesAudioEngine {
     chords.forEach((chord, idx) => {
       const timerId = window.setTimeout(() => {
         const safeNow = getSafeStartTime(getSharedAudioContext());
-        const notes = chord.toneNames.slice(0, 5);
+        const notes = chord.toneNames.slice(0, 6);
         notes.forEach((note, nIdx) => {
           const vel = nIdx === 0 ? 0.84 : 0.7;
           this.triggerInstrument(note, durationSec, safeNow + nIdx * 0.01, vel);
@@ -417,9 +416,7 @@ class RhodesAudioEngine {
       if (this.loopNextStepTime < now - 0.15) {
         this.loopNextStepTime = now + 0.03;
       }
-      // En segundo plano el navegador frena los timers: programar con más margen
-      const ahead = document.hidden ? 1.5 : this.scheduleAheadSec;
-      while (this.loopNextStepTime < now + ahead) {
+      while (this.loopNextStepTime < now + this.scheduleAheadSec) {
         this.dispatchLoopStep(ctx, this.loopNextStepTime, this.loopStepIndex);
         const eighthSec = 30 / Math.max(40, Math.min(240, this.activeLoopBpm));
         this.loopNextStepTime += eighthSec;
@@ -457,7 +454,7 @@ class RhodesAudioEngine {
     const beatIndex = meterSpec.denominator === 4 ? Math.floor(eighthInBar / 2) : eighthInBar;
 
     const measure = this.activeLoopConfig.measures[barIndex];
-    const toneNames = measure.toneNames.slice(0, 5);
+    const toneNames = measure.toneNames.slice(0, 6);
     if (toneNames.length === 0) return;
 
     const isFourFour = meterSpec.id === '4/4';
@@ -781,7 +778,7 @@ class RhodesAudioEngine {
     const barCount = currentCfg.measures.length;
     const barIndex = Math.floor(stepIndex / currentCfg.stepsPerBar) % barCount;
     const stepInBar = stepIndex % currentCfg.stepsPerBar;
-    const toneNames = (currentCfg.measures[barIndex]?.toneNames ?? []).slice(0, 5);
+    const toneNames = (currentCfg.measures[barIndex]?.toneNames ?? []).slice(0, 6);
     if (toneNames.length === 0) return;
 
     const groove = currentCfg.drumGroove;

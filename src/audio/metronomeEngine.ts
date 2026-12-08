@@ -1,11 +1,13 @@
 import {
   AUDIO_FADE_OUT_SEC,
   AUDIO_POST_FADE_STOP_MARGIN_SEC,
+  AUDIO_SILENCE_FLOOR,
   ensureSharedAudioRunning,
   getHiHatNoiseBus,
   getRhythmBus,
   getSafeStartTime,
   getSharedAudioContext,
+  getSharedNoiseBuffer,
   getSnareNoiseBus,
 } from './audioBuses';
 
@@ -262,7 +264,7 @@ class PrecisionMetronomeEngine {
 
   // Lookahead scheduler tuning for rock-solid Web Audio precision
   private readonly lookaheadMs = 25;
-  private readonly scheduleAheadSec = 0.2;
+  private readonly scheduleAheadSec = 0.11;
 
   private ensureAudioResources(): { ctx: AudioContext; rhythmBus: GainNode } | null {
     if (typeof window === 'undefined') return null;
@@ -273,20 +275,13 @@ class PrecisionMetronomeEngine {
     if (this.audioCtx !== ctx || !this.noiseBuffer) {
       this.audioCtx = ctx;
       this.rhythmBus = rhythmBus;
-
-      // Pre-build 1 second of white noise for snare & hi-hat synthesis
-      const sampleRate = ctx.sampleRate;
-      const buffer = ctx.createBuffer(1, sampleRate, sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < sampleRate; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      this.noiseBuffer = buffer;
+      // Reuse the single pre-built white-noise AudioBuffer created ONCE in audioBuses.ts
+      this.noiseBuffer = getSharedNoiseBuffer();
     } else {
       this.rhythmBus = rhythmBus;
     }
 
-    if (ctx.state !== 'running') {
+    if (ctx.state === 'suspended') {
       void ctx.resume();
     }
 
@@ -397,13 +392,7 @@ class PrecisionMetronomeEngine {
   private scheduler(): void {
     if (!this.isRunning || !this.audioCtx) return;
 
-    const now = this.audioCtx.currentTime;
-    // Evita una ráfaga de golpes atrasados después de una pausa
-    if (this.nextNoteTime < now - 0.15) {
-      this.nextNoteTime = now + 0.03;
-    }
-    const ahead = document.hidden ? 1.5 : this.scheduleAheadSec;
-    while (this.nextNoteTime < now + ahead) {
+    while (this.nextNoteTime < this.audioCtx.currentTime + this.scheduleAheadSec) {
       this.scheduleSlot(this.currentSlot, this.nextNoteTime);
       this.advanceSlot();
     }
@@ -509,16 +498,16 @@ class PrecisionMetronomeEngine {
       decaySec = 0.024;
     }
 
-    const attackEnd = safeTime + 0.01;
+    const attackEnd = safeTime + 0.005;
     const zeroEnd = attackEnd + Math.max(AUDIO_FADE_OUT_SEC, decaySec);
 
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(startFreq, safeTime);
-    osc.frequency.linearRampToValueAtTime(endFreq, zeroEnd);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, zeroEnd);
 
-    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.setValueAtTime(AUDIO_SILENCE_FLOOR, safeTime);
     gain.gain.linearRampToValueAtTime(peakGain, attackEnd);
-    gain.gain.linearRampToValueAtTime(0, zeroEnd);
+    gain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_FLOOR, zeroEnd);
 
     osc.connect(gain);
     gain.connect(rhythmBus);
@@ -547,18 +536,16 @@ class PrecisionMetronomeEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    const attackEnd = safeTime + 0.01;
-    const decayMid = safeTime + 0.12;
+    const attackEnd = safeTime + 0.005;
     const zeroEnd = safeTime + 0.22 + AUDIO_FADE_OUT_SEC;
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(145, safeTime);
-    osc.frequency.linearRampToValueAtTime(48, safeTime + 0.09);
+    osc.frequency.setValueAtTime(148, safeTime);
+    osc.frequency.exponentialRampToValueAtTime(46, safeTime + 0.09);
 
-    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.setValueAtTime(AUDIO_SILENCE_FLOOR, safeTime);
     gain.gain.linearRampToValueAtTime(0.32, attackEnd);
-    gain.gain.linearRampToValueAtTime(0.08, decayMid);
-    gain.gain.linearRampToValueAtTime(0, zeroEnd);
+    gain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_FLOOR, zeroEnd);
 
     osc.connect(gain);
     gain.connect(rhythmBus);
@@ -577,7 +564,7 @@ class PrecisionMetronomeEngine {
 
   /**
    * Public sample-accurate Snare trigger routed through the shared snareNoiseBus + rhythmBus
-   * (zero per-hit BiquadFilterNode allocations for iOS/Android stability).
+   * (zero per-hit BiquadFilterNode or buffer allocations).
    */
   public triggerSnareAt(time: number): void {
     const res = this.ensureAudioResources();
@@ -590,13 +577,13 @@ class PrecisionMetronomeEngine {
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
 
-    const noiseAttackEnd = safeTime + 0.01;
-    const noiseZeroEnd = safeTime + 0.11 + AUDIO_FADE_OUT_SEC;
+    const noiseAttackEnd = safeTime + 0.005;
+    const noiseZeroEnd = safeTime + 0.12 + AUDIO_FADE_OUT_SEC;
 
     const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0, safeTime);
+    noiseGain.gain.setValueAtTime(AUDIO_SILENCE_FLOOR, safeTime);
     noiseGain.gain.linearRampToValueAtTime(0.18, noiseAttackEnd);
-    noiseGain.gain.linearRampToValueAtTime(0, noiseZeroEnd);
+    noiseGain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_FLOOR, noiseZeroEnd);
 
     noiseSource.connect(noiseGain);
     noiseGain.connect(snareNoiseBus);
@@ -616,16 +603,16 @@ class PrecisionMetronomeEngine {
     const bodyOsc = ctx.createOscillator();
     const bodyGain = ctx.createGain();
 
-    const bodyAttackEnd = safeTime + 0.01;
-    const bodyZeroEnd = safeTime + 0.075 + AUDIO_FADE_OUT_SEC;
+    const bodyAttackEnd = safeTime + 0.005;
+    const bodyZeroEnd = safeTime + 0.08 + AUDIO_FADE_OUT_SEC;
 
     bodyOsc.type = 'triangle';
     bodyOsc.frequency.setValueAtTime(182, safeTime);
-    bodyOsc.frequency.linearRampToValueAtTime(138, safeTime + 0.06);
+    bodyOsc.frequency.exponentialRampToValueAtTime(138, safeTime + 0.06);
 
-    bodyGain.gain.setValueAtTime(0, safeTime);
+    bodyGain.gain.setValueAtTime(AUDIO_SILENCE_FLOOR, safeTime);
     bodyGain.gain.linearRampToValueAtTime(0.14, bodyAttackEnd);
-    bodyGain.gain.linearRampToValueAtTime(0, bodyZeroEnd);
+    bodyGain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_FLOOR, bodyZeroEnd);
 
     bodyOsc.connect(bodyGain);
     bodyGain.connect(rhythmBus);
@@ -644,7 +631,7 @@ class PrecisionMetronomeEngine {
 
   /**
    * Public sample-accurate Closed Hi-Hat trigger routed through the shared hiHatNoiseBus
-   * (zero per-hit BiquadFilterNode allocations for iOS/Android stability).
+   * (zero per-hit BiquadFilterNode or buffer allocations).
    */
   public triggerClosedHiHatAt(time: number, accented: boolean): void {
     const res = this.ensureAudioResources();
@@ -658,12 +645,12 @@ class PrecisionMetronomeEngine {
 
     const gain = ctx.createGain();
     const peak = accented ? 0.11 : 0.07;
-    const attackEnd = safeTime + 0.01;
+    const attackEnd = safeTime + 0.004;
     const zeroEnd = attackEnd + (accented ? 0.036 : 0.024) + AUDIO_FADE_OUT_SEC;
 
-    gain.gain.setValueAtTime(0, safeTime);
+    gain.gain.setValueAtTime(AUDIO_SILENCE_FLOOR, safeTime);
     gain.gain.linearRampToValueAtTime(peak, attackEnd);
-    gain.gain.linearRampToValueAtTime(0, zeroEnd);
+    gain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_FLOOR, zeroEnd);
 
     noiseSource.connect(gain);
     gain.connect(hiHatNoiseBus);
