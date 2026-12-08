@@ -709,76 +709,80 @@ export function SongbookMode({ masterBpm, onMasterBpmChange }: SongbookModeProps
         <ColorLegend />
       </section>
 
-      {/* Sección Especial: Clásicos del Bolero (5 obras influyentes tocables y transponibles) */}
-      <section
-        aria-label="Clásicos del Bolero"
-        className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-6 space-y-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-4 border-b border-[#1F2330]">
-          <div className="space-y-1">
-            <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight">
-              Clásicos del Bolero
-            </h2>
-            <p className="text-sm text-zinc-400">
-              Selecciona cualquiera de estas 5 obras maestras para tocar su progresión en el piano Rhodes y transponerla a las 12 tonalidades.
-            </p>
-          </div>
-          <span className="text-xs sm:text-sm font-mono text-[#E5A93B] shrink-0 tabular-nums">
-            5 canciones · Transponible a 12 tonos
-          </span>
-        </div>
+      {/* Sección Especial: Clásicos del Bolero (solo visible en el género Bolero o al estudiar un bolero) */}
+      {(selectedGenre === 'bolero' ||
+        (selectedGenre === 'todos' && selectedSong.genre === 'bolero')) &&
+        boleroClassics.length > 0 && (
+          <section
+            aria-label="Clásicos del Bolero"
+            className="rounded-xl bg-[#13151C] border border-[#232734] p-5 md:p-6 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-4 border-b border-[#1F2330]">
+              <div className="space-y-1">
+                <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight">
+                  Clásicos del Bolero
+                </h2>
+                <p className="text-sm text-zinc-400">
+                  Selecciona cualquiera de estas {boleroClassics.length} obras maestras para tocar su progresión en el piano Rhodes y transponerla a las 12 tonalidades.
+                </p>
+              </div>
+              <span className="text-xs sm:text-sm font-mono text-[#E5A93B] shrink-0 tabular-nums">
+                {boleroClassics.length} canciones · Transponible a 12 tonos
+              </span>
+            </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {boleroClassics.map((song) => {
-            const isSelected = song.id === selectedSong.id;
-            const origView = computeTransposedSong(song, 0);
-            return (
-              <button
-                key={`classic-bolero-${song.id}`}
-                type="button"
-                onClick={() => {
-                  handleSelectSong(song);
-                  studyPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                aria-pressed={isSelected}
-                className={`p-4 rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] flex flex-col justify-between gap-3 ${
-                  isSelected
-                    ? 'bg-[#1D2230] border-[#E5A93B]'
-                    : 'bg-[#0F1117] hover:bg-[#171B26] border-[#232734]'
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3
-                      className={`text-base sm:text-lg font-bold leading-snug ${
-                        isSelected ? 'text-[#E5A93B]' : 'text-white'
-                      }`}
-                    >
-                      {song.title}
-                    </h3>
-                    <span className="text-xs font-mono text-zinc-400 shrink-0 tabular-nums">
-                      {origView.originalKeySymbol} · {song.chords.length} comp.
-                    </span>
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {boleroClassics.map((song) => {
+                const isSelected = song.id === selectedSong.id;
+                const origView = computeTransposedSong(song, 0);
+                return (
+                  <button
+                    key={`classic-bolero-${song.id}`}
+                    type="button"
+                    onClick={() => {
+                      handleSelectSong(song);
+                      studyPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    aria-pressed={isSelected}
+                    className={`p-4 rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E5A93B] flex flex-col justify-between gap-3 ${
+                      isSelected
+                        ? 'bg-[#1D2230] border-[#E5A93B]'
+                        : 'bg-[#0F1117] hover:bg-[#171B26] border-[#232734]'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3
+                          className={`text-base sm:text-lg font-bold leading-snug ${
+                            isSelected ? 'text-[#E5A93B]' : 'text-white'
+                          }`}
+                        >
+                          {song.title}
+                        </h3>
+                        <span className="text-xs font-mono text-zinc-400 shrink-0 tabular-nums">
+                          {origView.originalKeySymbol} · {song.chords.length} comp.
+                        </span>
+                      </div>
 
-                  <div className="text-xs text-zinc-400">{song.artist}</div>
+                      <div className="text-xs text-zinc-400">{song.artist}</div>
 
-                  <div className="px-3 py-2 rounded-lg bg-[#13151C] border border-[#222634] font-mono text-xs text-[#E5A93B] leading-relaxed">
-                    {song.progressionTag}
-                  </div>
-                </div>
+                      <div className="px-3 py-2 rounded-lg bg-[#13151C] border border-[#222634] font-mono text-xs text-[#E5A93B] leading-relaxed">
+                        {song.progressionTag}
+                      </div>
+                    </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-[#1D2230]">
-                  <div className="text-[11px] font-mono text-zinc-400">Qué enseña</div>
-                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    {song.teachingNote ?? song.harmonicSecret}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                    <div className="space-y-1.5 pt-2 border-t border-[#1D2230]">
+                      <div className="text-[11px] font-mono text-zinc-400">Qué enseña</div>
+                      <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                        {song.teachingNote ?? song.harmonicSecret}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
     </div>
   );
 }
