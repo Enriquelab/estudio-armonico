@@ -32,6 +32,7 @@ export class MobilePolySynth {
   private ctx: AudioContext | null = null;
   private pianoBus: GainNode | null = null;
   private activeVoices: ActiveVoice[] = [];
+  private waves: Partial<Record<SynthTimbreMode, PeriodicWave>> = {};
 
   public ensureInitialized(ctx: AudioContext): void {
     if (this.ctx === ctx && this.pianoBus) {
@@ -103,41 +104,24 @@ export class MobilePolySynth {
     voiceGain.gain.linearRampToValueAtTime(0, tReleaseEnd);
     voiceGain.connect(this.pianoBus);
 
-    // Two simple, clean oscillators whose mix weights sum to 1.0 (guaranteeing output <= peakGain)
+    // Versión ligera: un solo oscilador por nota con la mezcla de armónicos precalculada
     const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const g1 = ctx.createGain();
-    const g2 = ctx.createGain();
-
-    if (timbre === 'acoustic') {
-      // Clear acoustic piano blend: warm triangle fundamental + gentle octave sine
-      osc1.type = 'triangle';
-      osc1.frequency.setValueAtTime(freq, t0);
-      g1.gain.setValueAtTime(0.65, t0);
-
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(freq * 2, t0);
-      g2.gain.setValueAtTime(0.35, t0);
-    } else {
-      // Warm Rhodes electric piano blend: smooth sine fundamental + soft triangle body
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, t0);
-      g1.gain.setValueAtTime(0.76, t0);
-
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(freq, t0);
-      g2.gain.setValueAtTime(0.24, t0);
+    let wave = this.waves[timbre];
+    if (!wave) {
+      const imag =
+        timbre === 'acoustic'
+          ? [0, 0.527, 0.35, -0.0585, 0, 0.021]
+          : [0, 0.955, 0, -0.0216, 0, 0.0078];
+      wave = ctx.createPeriodicWave(new Float32Array(imag.length), new Float32Array(imag), {
+        disableNormalization: true,
+      });
+      this.waves[timbre] = wave;
     }
-
-    osc1.connect(g1);
-    osc2.connect(g2);
-    g1.connect(voiceGain);
-    g2.connect(voiceGain);
-
+    osc1.setPeriodicWave(wave);
+    osc1.frequency.setValueAtTime(freq, t0);
+    osc1.connect(voiceGain);
     osc1.start(t0);
-    osc2.start(t0);
     osc1.stop(hardStopTime);
-    osc2.stop(hardStopTime);
 
     // Analytical piecewise-linear gain evaluator (prevents iOS WebKit AudioParam.value bugs)
     const evaluateGainAt = (t: number): number => {
@@ -186,11 +170,6 @@ export class MobilePolySynth {
         } catch {
           // Already stopped
         }
-        try {
-          osc2.stop(safeStop);
-        } catch {
-          // Already stopped
-        }
       },
     };
 
@@ -204,9 +183,6 @@ export class MobilePolySynth {
       }
       try {
         osc1.disconnect();
-        osc2.disconnect();
-        g1.disconnect();
-        g2.disconnect();
         voiceGain.disconnect();
       } catch {
         // Already disconnected

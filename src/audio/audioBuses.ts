@@ -165,7 +165,8 @@ export function getSharedAudioContext(): AudioContext {
   }
 
   // Native hardware sampleRate — never force sampleRate for iOS/Android compatibility
-  const ctx = new AudioCtxCtor();
+  // Búfer más grande: menos cortes y chasquidos a cambio de un poco de latencia
+  const ctx = new AudioCtxCtor({ latencyHint: 'playback' });
   const now = ctx.currentTime;
 
   // 1. Master Compressor -> Master Gain (0.5) -> Destination
@@ -187,7 +188,7 @@ export function getSharedAudioContext(): AudioContext {
   pianoFilter.type = 'lowpass';
   pianoFilter.frequency.setValueAtTime(2200, now);
   pianoFilter.Q.setValueAtTime(0.7, now);
-  pianoFilter.connect(compressor);
+  pianoFilter.connect(masterGain);
 
   const pianoBus = ctx.createGain();
   pianoBus.gain.setValueAtTime(state.pianoMuted ? 0 : state.pianoVolume, now);
@@ -196,7 +197,7 @@ export function getSharedAudioContext(): AudioContext {
   // 3. Rhythm Bus -> Compressor (completely separate from piano lowpass)
   const rhythmBus = ctx.createGain();
   rhythmBus.gain.setValueAtTime(state.rhythmVolume, now);
-  rhythmBus.connect(compressor);
+  rhythmBus.connect(masterGain);
 
   // Single shared snare bandpass filter (zero per-hit filter creation)
   const snareFilter = ctx.createBiquadFilter();
