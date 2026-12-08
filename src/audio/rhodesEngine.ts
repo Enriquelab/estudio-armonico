@@ -153,10 +153,6 @@ class RhodesAudioEngine {
       if (this.isMuted) {
         setPianoBusMuted(true);
       }
-      if (this.volumeLinear < 0.999) {
-        setPianoBusVolume(this.volumeLinear);
-      }
-      setPianoLowpassCutoff(this.timbre === 'acoustic' ? 2800 : 2400);
       this.isInitialized = true;
     }
 
@@ -233,14 +229,17 @@ class RhodesAudioEngine {
     this.arpeggioTimers = [];
   }
 
-  public async playSingleNote(
+  public playSingleNote(
     toneName: string,
     duration: string | number = '4n',
     velocity = 0.78
   ): Promise<void> {
-    const ctx = await this.ensureInitialized();
+    const ctx = getSharedAudioContext();
+    this.synth.ensureInitialized(ctx);
+    void this.ensureInitialized();
     const safeNow = getSafeStartTime(ctx);
     this.triggerInstrument(toneName, duration, safeNow, velocity);
+    return Promise.resolve();
   }
 
   public async playChordBlock(toneNames: string[], durationSec = 1.65): Promise<void> {
