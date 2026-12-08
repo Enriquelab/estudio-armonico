@@ -150,9 +150,13 @@ class RhodesAudioEngine {
 
     if (!this.isInitialized) {
       this.synth.ensureInitialized(ctx);
-      setPianoBusMuted(this.isMuted);
-      setPianoBusVolume(this.volumeLinear);
-      setPianoLowpassCutoff(this.timbre === 'acoustic' ? 2800 : 2100);
+      if (this.isMuted) {
+        setPianoBusMuted(true);
+      }
+      if (this.volumeLinear < 0.999) {
+        setPianoBusVolume(this.volumeLinear);
+      }
+      setPianoLowpassCutoff(this.timbre === 'acoustic' ? 2800 : 2400);
       this.isInitialized = true;
     }
 

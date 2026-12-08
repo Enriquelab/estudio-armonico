@@ -1,27 +1,43 @@
 /**
- * Single shared native Web Audio API core adapted from the proven mobile-stable
- * architecture of "Teclado Musical — Sala de Máquinas".
+ * Single shared native Web Audio API core modeled after the proven mobile-stable
+ * audio architecture of "Teclado Musical — Sala de Máquinas".
  *
- * Mobile reliability guarantees (iOS WebKit + Android Chrome):
- * - Single shared AudioContext initialized with `{ latencyHint: 'interactive' }` (with safe fallback,
+ * Mobile reliability guarantees (iOS Safari/WebKit + Android Chrome):
+ * - Single shared AudioContext (`{ latencyHint: 'interactive' }` with argument-free fallback,
  *   never forcing sampleRate).
- * - Automatically calls `resume()` when suspended and executes a one-time silent AudioBuffer
- *   on the first touch/pointer gesture to unlock mobile audio hardware.
- * - Shared master bus created ONCE:
+ * - Immediate first-gesture unlock listeners attached once at module load, calling `resume()`
+ *   when suspended/interrupted and playing a 1-sample silent AudioBuffer ONCE.
+ * - Strict finite & range sanitization helpers so NaN / Infinity / out-of-range values
+ *   never reach any AudioParam.
+ * - Master output bus created ONCE:
  *     pianoBus -> shared pianoFilter ──┐
  *                                      ├──> DynamicsCompressorNode (-14 dB, knee 18, ratio 8, 3ms/180ms)
  *     rhythmBus ───────────────────────┘        -> masterGain -> audioCtx.destination
- * - Shared percussion filter buses (snareNoiseBus, hiHatNoiseBus) and shared white-noise AudioBuffer
- *   created ONCE and reused on every hit (zero per-hit filter or buffer allocations).
+ * - Shared percussion noise AudioBuffer & filter buses created ONCE and reused on every hit.
  */
 
 export const AUDIO_FADE_IN_SEC = 0.01; // 10 ms clean attack ramp
-export const AUDIO_FADE_OUT_SEC = 0.025; // 25 ms smooth release/steal close
-export const AUDIO_LOOKAHEAD_SEC = 0.015; // 15 ms safe scheduling lead time
-export const AUDIO_POST_FADE_STOP_MARGIN_SEC = 0.025; // exact +0.025s stop margin after release ramp
+export const AUDIO_FADE_OUT_SEC = 0.025; // 25 ms clean exponential release ramp
+export const AUDIO_LOOKAHEAD_SEC = 0.012; // 12 ms safe scheduling lead time
+export const AUDIO_POST_FADE_STOP_MARGIN_SEC = 0.025; // exact +0.025s oscillator stop margin
 export const AUDIO_SILENCE_FLOOR = 0.0001; // strictly > 0 floor for exponentialRampToValueAtTime
-export const MAX_NOTE_GAIN = 0.12; // controlled per-note ceiling preventing pre-compressor clipping
-export const MAX_POLYPHONY = 10; // max simultaneous voices (steals oldest released/sustained first)
+export const MAX_NOTE_GAIN = 0.22; // safe per-voice gain ceiling (0.18-0.25 range before master bus)
+export const MAX_POLYPHONY = 10; // max simultaneous voices
+
+export function sanitizeFinite(value: number, fallback: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function sanitizeFrequency(freq: number, sampleRate: number): number | null {
+  if (!Number.isFinite(freq) || freq <= 0) return null;
+  const nyquistSafe = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate * 0.45 : 18000;
+  return Math.min(freq, Math.max(200, nyquistSafe));
+}
+
+export function sanitizeGain(gain: number, min = AUDIO_SILENCE_FLOOR, max = 1): number {
+  return sanitizeFinite(gain, min, min, max);
+}
 
 interface SharedBusState {
   ctx: AudioContext | null;
@@ -29,6 +45,7 @@ interface SharedBusState {
   masterGain: GainNode | null;
   pianoBus: GainNode | null;
   pianoFilter: BiquadFilterNode | null;
+  pianoFilterCutoff: number;
   rhythmBus: GainNode | null;
   snareNoiseBus: GainNode | null;
   hiHatNoiseBus: GainNode | null;
@@ -45,6 +62,7 @@ const state: SharedBusState = {
   masterGain: null,
   pianoBus: null,
   pianoFilter: null,
+  pianoFilterCutoff: 2400,
   rhythmBus: null,
   snareNoiseBus: null,
   hiHatNoiseBus: null,
@@ -76,12 +94,13 @@ function createInteractiveAudioContext(AudioCtxCtor: typeof AudioContext): Audio
 
 /**
  * Plays a 1-sample silent AudioBuffer ONCE on the first user touch/click gesture
- * to unlock iOS WebKit and Android Chrome audio output reliably.
+ * to reliably unlock iOS WebKit and Android Chrome audio output.
  */
 function runOneTimeSilentUnlock(ctx: AudioContext): void {
   if (state.silentUnlockDone) return;
   try {
-    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const sr = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+    const buffer = ctx.createBuffer(1, 1, sr);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);
@@ -89,7 +108,7 @@ function runOneTimeSilentUnlock(ctx: AudioContext): void {
       try {
         source.disconnect();
       } catch {
-        // Ignore
+        // Already disconnected
       }
     };
     source.start(0);
@@ -108,18 +127,27 @@ function attachMobileUnlockListeners(): void {
     window.removeEventListener('touchend', unlockHandler);
     window.removeEventListener('pointerdown', unlockHandler);
     window.removeEventListener('click', unlockHandler);
+    window.removeEventListener('keydown', unlockHandler);
   };
 
   const unlockHandler = () => {
-    const ctx = getSharedAudioContext();
-    if (ctx.state === 'suspended') {
+    let ctx: AudioContext;
+    try {
+      ctx = getSharedAudioContext();
+    } catch {
+      return;
+    }
+
+    if (ctx.state !== 'running') {
       try {
         void ctx.resume();
       } catch {
         // Ignore
       }
     }
+
     runOneTimeSilentUnlock(ctx);
+
     if (state.silentUnlockDone && ctx.state === 'running') {
       removeListeners();
     }
@@ -129,14 +157,21 @@ function attachMobileUnlockListeners(): void {
   window.addEventListener('touchend', unlockHandler, { passive: true });
   window.addEventListener('pointerdown', unlockHandler, { passive: true });
   window.addEventListener('click', unlockHandler, { passive: true });
+  window.addEventListener('keydown', unlockHandler, { passive: true });
+}
+
+// Attach first-gesture unlock listeners immediately so touchstart unlocks audio BEFORE click fires
+if (typeof window !== 'undefined') {
+  attachMobileUnlockListeners();
 }
 
 /**
- * Returns a safe AudioContext timestamp slightly ahead of currentTime so
+ * Returns a safe, finite AudioContext timestamp slightly ahead of currentTime so
  * mobile browsers never schedule envelope ramps in the past.
  */
 export function getSafeStartTime(ctx: BaseAudioContext, requestedTime?: number): number {
-  const minSafe = ctx.currentTime + AUDIO_LOOKAHEAD_SEC;
+  const now = Number.isFinite(ctx.currentTime) ? Math.max(0, ctx.currentTime) : 0;
+  const minSafe = now + AUDIO_LOOKAHEAD_SEC;
   if (requestedTime === undefined || !Number.isFinite(requestedTime)) {
     return minSafe;
   }
@@ -151,20 +186,22 @@ export function smoothRampParam(
   startTime?: number,
   knownCurrentValue?: number
 ): number {
-  const t0 = Math.max(ctx.currentTime, startTime ?? ctx.currentTime);
-  const safeRamp = Math.max(0.005, rampDurationSec);
+  const now = Number.isFinite(ctx.currentTime) ? Math.max(0, ctx.currentTime) : 0;
+  const t0 = startTime !== undefined && Number.isFinite(startTime) ? Math.max(now, startTime) : now;
+  const safeRamp = sanitizeFinite(rampDurationSec, 0.015, 0.005, 1);
+  const safeTarget = Number.isFinite(targetValue) ? targetValue : 0;
   const tEnd = t0 + safeRamp;
   const startVal =
     knownCurrentValue !== undefined && Number.isFinite(knownCurrentValue)
       ? knownCurrentValue
       : Number.isFinite(param.value)
         ? param.value
-        : 0;
+        : safeTarget;
 
   try {
     param.cancelScheduledValues(t0);
     param.setValueAtTime(startVal, t0);
-    param.linearRampToValueAtTime(targetValue, tEnd);
+    param.linearRampToValueAtTime(safeTarget, tEnd);
   } catch {
     // Ignore if AudioContext is closing
   }
@@ -173,12 +210,12 @@ export function smoothRampParam(
 }
 
 /**
- * Creates (once) and returns the single shared AudioContext + master bus graph.
+ * Creates (strictly ONCE) and returns the single shared AudioContext + master bus graph.
  */
 export function getSharedAudioContext(): AudioContext {
   attachMobileUnlockListeners();
 
-  if (state.ctx) {
+  if (state.ctx && state.ctx.state !== 'closed') {
     return state.ctx;
   }
 
@@ -188,9 +225,11 @@ export function getSharedAudioContext(): AudioContext {
   }
 
   const ctx = createInteractiveAudioContext(AudioCtxCtor);
-  const now = ctx.currentTime;
+  const now = Number.isFinite(ctx.currentTime) ? Math.max(0, ctx.currentTime) : 0;
+  const sampleRate = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+  const maxFilterHz = Math.max(1200, sampleRate * 0.42);
 
-  // 1. Shared Master Bus: DynamicsCompressorNode -> Master Gain -> destination
+  // 1. Shared Master Bus: DynamicsCompressorNode -> Master Gain -> audioCtx.destination
   const compressor = ctx.createDynamicsCompressor();
   compressor.threshold.setValueAtTime(-14, now);
   compressor.knee.setValueAtTime(18, now);
@@ -199,7 +238,7 @@ export function getSharedAudioContext(): AudioContext {
   compressor.release.setValueAtTime(0.18, now);
 
   const masterGain = ctx.createGain();
-  masterGain.gain.setValueAtTime(0.58, now);
+  masterGain.gain.setValueAtTime(0.7, now);
 
   compressor.connect(masterGain);
   masterGain.connect(ctx.destination);
@@ -207,7 +246,8 @@ export function getSharedAudioContext(): AudioContext {
   // 2. Shared Piano Bus -> Moderate Lowpass Filter -> Master Compressor
   const pianoFilter = ctx.createBiquadFilter();
   pianoFilter.type = 'lowpass';
-  pianoFilter.frequency.setValueAtTime(2400, now);
+  const safePianoCutoff = Math.min(state.pianoFilterCutoff, maxFilterHz);
+  pianoFilter.frequency.setValueAtTime(safePianoCutoff, now);
   pianoFilter.Q.setValueAtTime(0.7, now);
   pianoFilter.connect(compressor);
 
@@ -220,20 +260,20 @@ export function getSharedAudioContext(): AudioContext {
   rhythmBus.gain.setValueAtTime(state.rhythmVolume, now);
   rhythmBus.connect(compressor);
 
-  // Shared Snare noise bandpass filter bus (created ONCE)
+  // Shared Snare bandpass filter bus (created ONCE)
   const snareFilter = ctx.createBiquadFilter();
   snareFilter.type = 'bandpass';
-  snareFilter.frequency.setValueAtTime(1900, now);
+  snareFilter.frequency.setValueAtTime(Math.min(1900, maxFilterHz), now);
   snareFilter.Q.setValueAtTime(0.85, now);
   const snareNoiseBus = ctx.createGain();
   snareNoiseBus.gain.setValueAtTime(1, now);
   snareNoiseBus.connect(snareFilter);
   snareFilter.connect(rhythmBus);
 
-  // Shared Hi-Hat noise highpass filter bus (created ONCE)
+  // Shared Hi-Hat highpass filter bus (created ONCE)
   const hiHatFilter = ctx.createBiquadFilter();
   hiHatFilter.type = 'highpass';
-  hiHatFilter.frequency.setValueAtTime(7000, now);
+  hiHatFilter.frequency.setValueAtTime(Math.min(6800, maxFilterHz), now);
   hiHatFilter.Q.setValueAtTime(0.7, now);
   const hiHatNoiseBus = ctx.createGain();
   hiHatNoiseBus.gain.setValueAtTime(1, now);
@@ -241,10 +281,10 @@ export function getSharedAudioContext(): AudioContext {
   hiHatFilter.connect(rhythmBus);
 
   // Shared 1-second white noise buffer created ONCE and reused for all percussion hits
-  const noiseSampleRate = ctx.sampleRate;
-  const noiseBuffer = ctx.createBuffer(1, noiseSampleRate, noiseSampleRate);
+  const noiseLength = Math.max(1024, Math.floor(sampleRate));
+  const noiseBuffer = ctx.createBuffer(1, noiseLength, sampleRate);
   const noiseChannel = noiseBuffer.getChannelData(0);
-  for (let i = 0; i < noiseSampleRate; i++) {
+  for (let i = 0; i < noiseLength; i++) {
     noiseChannel[i] = Math.random() * 2 - 1;
   }
 
@@ -262,13 +302,14 @@ export function getSharedAudioContext(): AudioContext {
 }
 
 /**
- * Ensures the single AudioContext is unlocked and running inside a user gesture.
+ * Ensures the single shared AudioContext is resumed and unlocked inside a user gesture.
  */
 export async function ensureSharedAudioRunning(): Promise<AudioContext> {
   const ctx = getSharedAudioContext();
 
+  // Trigger resume synchronously inside the user gesture stack (handles both 'suspended' and iOS 'interrupted')
   let resumePromise: Promise<void> | null = null;
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     resumePromise = ctx.resume();
   }
 
@@ -291,9 +332,20 @@ export function getPianoBus(): GainNode {
 }
 
 export function setPianoLowpassCutoff(hz: number): void {
+  const safeHz = sanitizeFinite(hz, 2400, 900, 4500);
+  if (Math.abs(safeHz - state.pianoFilterCutoff) < 1) return;
+  const prevHz = state.pianoFilterCutoff;
+  state.pianoFilterCutoff = safeHz;
   if (!state.pianoFilter || !state.ctx) return;
-  const clamped = Math.max(900, Math.min(4500, hz));
-  smoothRampParam(state.pianoFilter.frequency, state.ctx, clamped, 0.02);
+  const maxFilterHz = Math.max(1200, state.ctx.sampleRate * 0.42);
+  smoothRampParam(
+    state.pianoFilter.frequency,
+    state.ctx,
+    Math.min(safeHz, maxFilterHz),
+    0.02,
+    undefined,
+    Math.min(prevHz, maxFilterHz)
+  );
 }
 
 export function getRhythmBus(): GainNode {
@@ -317,6 +369,7 @@ export function getSharedNoiseBuffer(): AudioBuffer {
 }
 
 export function setPianoBusMuted(muted: boolean): void {
+  if (state.pianoMuted === muted) return;
   const prevTarget = state.pianoMuted ? 0 : state.pianoVolume;
   state.pianoMuted = muted;
   if (state.pianoBus && state.ctx) {
@@ -332,8 +385,10 @@ export function setPianoBusMuted(muted: boolean): void {
 }
 
 export function setPianoBusVolume(linear: number): void {
+  const nextVolume = sanitizeFinite(linear, 1.0, 0, 1);
+  if (Math.abs(nextVolume - state.pianoVolume) < 0.001) return;
   const prevTarget = state.pianoMuted ? 0 : state.pianoVolume;
-  state.pianoVolume = Math.max(0, Math.min(1, linear));
+  state.pianoVolume = nextVolume;
   if (state.pianoBus && state.ctx && !state.pianoMuted) {
     smoothRampParam(
       state.pianoBus.gain,
@@ -351,8 +406,10 @@ export function getRhythmBusGainValue(): number {
 }
 
 export function setRhythmBusVolume(linear: number): void {
+  const nextVolume = sanitizeFinite(linear, 0.72, 0.1, 1);
+  if (Math.abs(nextVolume - state.rhythmVolume) < 0.001) return;
   const prevTarget = state.rhythmVolume;
-  state.rhythmVolume = Math.max(0.1, Math.min(1, linear));
+  state.rhythmVolume = nextVolume;
   if (state.rhythmBus && state.ctx) {
     smoothRampParam(
       state.rhythmBus.gain,
