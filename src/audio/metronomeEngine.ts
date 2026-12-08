@@ -262,7 +262,7 @@ class PrecisionMetronomeEngine {
 
   // Lookahead scheduler tuning for rock-solid Web Audio precision
   private readonly lookaheadMs = 25;
-  private readonly scheduleAheadSec = 0.11;
+  private readonly scheduleAheadSec = 0.2;
 
   private ensureAudioResources(): { ctx: AudioContext; rhythmBus: GainNode } | null {
     if (typeof window === 'undefined') return null;
@@ -286,7 +286,7 @@ class PrecisionMetronomeEngine {
       this.rhythmBus = rhythmBus;
     }
 
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       void ctx.resume();
     }
 
@@ -397,7 +397,13 @@ class PrecisionMetronomeEngine {
   private scheduler(): void {
     if (!this.isRunning || !this.audioCtx) return;
 
-    while (this.nextNoteTime < this.audioCtx.currentTime + this.scheduleAheadSec) {
+    const now = this.audioCtx.currentTime;
+    // Evita una ráfaga de golpes atrasados después de una pausa
+    if (this.nextNoteTime < now - 0.15) {
+      this.nextNoteTime = now + 0.03;
+    }
+    const ahead = document.hidden ? 1.5 : this.scheduleAheadSec;
+    while (this.nextNoteTime < now + ahead) {
       this.scheduleSlot(this.currentSlot, this.nextNoteTime);
       this.advanceSlot();
     }

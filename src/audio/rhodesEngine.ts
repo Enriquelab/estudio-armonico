@@ -126,7 +126,7 @@ class RhodesAudioEngine {
   private authorLoopWithDrums = true;
 
   private readonly schedulerLookaheadMs = 25;
-  private readonly scheduleAheadSec = 0.12;
+  private readonly scheduleAheadSec = 0.2;
 
   private async ensureInitialized(): Promise<AudioContext> {
     const ctx = await ensureSharedAudioRunning();
@@ -417,7 +417,9 @@ class RhodesAudioEngine {
       if (this.loopNextStepTime < now - 0.15) {
         this.loopNextStepTime = now + 0.03;
       }
-      while (this.loopNextStepTime < now + this.scheduleAheadSec) {
+      // En segundo plano el navegador frena los timers: programar con más margen
+      const ahead = document.hidden ? 1.5 : this.scheduleAheadSec;
+      while (this.loopNextStepTime < now + ahead) {
         this.dispatchLoopStep(ctx, this.loopNextStepTime, this.loopStepIndex);
         const eighthSec = 30 / Math.max(40, Math.min(240, this.activeLoopBpm));
         this.loopNextStepTime += eighthSec;

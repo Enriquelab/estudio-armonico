@@ -92,7 +92,7 @@ export class MobilePolySynth {
     const holdSec = Math.max(0.06, Math.min(3.0, Number.isFinite(durationSec) ? durationSec : 0.6));
     const tAttackEnd = t0 + AUDIO_FADE_IN_SEC; // exact 0.01s linear fade-in
     const tDecayEnd = Math.max(tAttackEnd + 0.02, t0 + holdSec);
-    const tReleaseEnd = tDecayEnd + AUDIO_FADE_OUT_SEC; // exact 0.02s linear fade-out
+    const tReleaseEnd = tDecayEnd + 0.08; // release suave de 80 ms
     const hardStopTime = tReleaseEnd + AUDIO_POST_FADE_STOP_MARGIN_SEC;
     const endHoldGain = peakGain * 0.28;
 
@@ -170,7 +170,12 @@ export class MobilePolySynth {
 
         try {
           voiceGain.gain.cancelScheduledValues(cutStart);
-          voiceGain.gain.setValueAtTime(currentAmp, cutStart);
+          if (cutStart > t0 && cutStart < tReleaseEnd) {
+            // Reconstruye la rampa hasta el punto de corte, sin saltos de volumen
+            voiceGain.gain.linearRampToValueAtTime(currentAmp, cutStart);
+          } else {
+            voiceGain.gain.setValueAtTime(currentAmp, cutStart);
+          }
           voiceGain.gain.linearRampToValueAtTime(0, fadeEnd);
         } catch {
           // Ignore if AudioContext is closing

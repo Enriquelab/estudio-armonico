@@ -16,8 +16,8 @@ export const AUDIO_FADE_IN_SEC = 0.01; // 10 ms linear fade-in
 export const AUDIO_FADE_OUT_SEC = 0.02; // 20 ms linear fade-out
 export const AUDIO_LOOKAHEAD_SEC = 0.015; // 15 ms lead time so ramps never start in the past
 export const AUDIO_POST_FADE_STOP_MARGIN_SEC = 0.015; // stop oscillator after gain reaches true 0
-export const MAX_NOTE_GAIN = 0.12; // strict per-note gain ceiling (5-note chord <= 0.60)
-export const MAX_POLYPHONY = 6; // strict simultaneous voice cap across the piano engine
+export const MAX_NOTE_GAIN = 0.09; // strict per-note gain ceiling (5-note chord <= 0.45)
+export const MAX_POLYPHONY = 16; // strict simultaneous voice cap (16)
 
 interface SharedBusState {
   ctx: AudioContext | null;
@@ -66,7 +66,7 @@ function attachMobileUnlockListeners(): void {
 
   const unlockHandler = () => {
     if (!state.ctx) return;
-    if (state.ctx.state !== 'running') {
+    if (state.ctx.state !== 'running') { // incluye 'interrupted' en iOS
       try {
         void state.ctx.resume();
       } catch {
@@ -82,6 +82,13 @@ function attachMobileUnlockListeners(): void {
   window.addEventListener('touchend', unlockHandler, { passive: true });
   window.addEventListener('pointerdown', unlockHandler, { passive: true });
   window.addEventListener('click', unlockHandler, { passive: true });
+
+  // Reanudar el audio al volver a la pestaña o app
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.ctx && state.ctx.state !== 'running') {
+      void state.ctx.resume().catch(() => {});
+    }
+  });
 }
 
 function playSilentUnlockBuffer(ctx: AudioContext): void {
